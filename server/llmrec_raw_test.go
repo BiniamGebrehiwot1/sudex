@@ -9,11 +9,11 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Autumn-27/norma/llm"
-	"github.com/Autumn-27/norma/transcript"
 	"sudex/agent"
 	"sudex/db"
 	"sudex/llmrec"
+	"sudex/norma/llm"
+	"sudex/norma/transcript"
 )
 
 // Full chain against a real PG: Recorder → norma provider → capturing transport

@@ -12,9 +12,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Autumn-27/norma/llm"
-	"github.com/Autumn-27/norma/transcript"
 	"sudex/db"
+	"sudex/norma/llm"
+	"sudex/norma/transcript"
 )
 
 // errStreamAbandoned marks a stream whose consumer stopped reading before

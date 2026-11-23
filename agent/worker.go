@@ -11,15 +11,15 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Autumn-27/norma/agentcore"
-	"github.com/Autumn-27/norma/harness"
-	"github.com/Autumn-27/norma/llm"
-	"github.com/Autumn-27/norma/permission"
-	actool "github.com/Autumn-27/norma/tool"
-	"github.com/Autumn-27/norma/transcript"
 	"sudex/db"
 	"sudex/egress"
 	"sudex/intercept"
+	"sudex/norma/agentcore"
+	"sudex/norma/harness"
+	"sudex/norma/llm"
+	"sudex/norma/permission"
+	actool "sudex/norma/tool"
+	"sudex/norma/transcript"
 )
 
 // Worker is an LLM work agent (docs §4.4): it claims ONE intent, completes it

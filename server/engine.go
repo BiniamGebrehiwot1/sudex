@@ -11,12 +11,12 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/Autumn-27/norma/harness"
-	"github.com/Autumn-27/norma/llm"
 	"github.com/jackc/pgx/v5/pgconn"
 	"sudex/agent"
 	"sudex/db"
 	"sudex/intercept"
+	"sudex/norma/harness"
+	"sudex/norma/llm"
 )
 
 // isFKViolation reports whether err is a Postgres foreign-key violation (SQLSTATE

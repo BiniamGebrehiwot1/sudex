@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"iter"
 
-	"github.com/Autumn-27/norma/llm"
+	"sudex/norma/llm"
 	"sudex/sidequestion"
 )
 

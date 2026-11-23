@@ -5,8 +5,8 @@ import (
 	"fmt"
 	"testing"
 
-	"github.com/Autumn-27/norma/harness"
 	"sudex/agent"
+	"sudex/norma/harness"
 )
 
 // A NOA budget refusal is deterministic: the engine must not rerun the intent,

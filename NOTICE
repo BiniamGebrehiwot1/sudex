@@ -25,4 +25,5 @@ Third-party components
   web/src/lib/fonts/ibm-plex/LICENSE.txt.
 - Icon and status shapes from @carbon/icons, Copyright IBM Corp., Apache License 2.0
   (https://www.apache.org/licenses/LICENSE-2.0).
-- The agent runtime is the norma SDK; go.mod names its source.
+- The agent runtime in norma/ is a modified copy of the norma SDK v0.4.11 by Autumn-27,
+  as maintained by BaaRai, Apache License 2.0; see norma/LICENSE and norma/README.md.

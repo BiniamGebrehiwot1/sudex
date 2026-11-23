@@ -5,9 +5,9 @@ import (
 	"encoding/json"
 	"net/url"
 
-	actool "github.com/Autumn-27/norma/tool"
 	"sudex/egress"
 	"sudex/intercept"
+	actool "sudex/norma/tool"
 )
 
 // withWebFetch returns tools plus the WebFetch tool of an agent session. Every

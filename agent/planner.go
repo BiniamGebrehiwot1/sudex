@@ -7,14 +7,14 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/Autumn-27/norma/agentcore"
-	"github.com/Autumn-27/norma/harness"
-	"github.com/Autumn-27/norma/llm"
-	"github.com/Autumn-27/norma/permission"
-	actool "github.com/Autumn-27/norma/tool"
-	"github.com/Autumn-27/norma/transcript"
 	"sudex/db"
 	"sudex/intercept"
+	"sudex/norma/agentcore"
+	"sudex/norma/harness"
+	"sudex/norma/llm"
+	"sudex/norma/permission"
+	actool "sudex/norma/tool"
+	"sudex/norma/transcript"
 )
 
 // Planner is the event-driven LLM planner (docs §4.3): each time the asset or

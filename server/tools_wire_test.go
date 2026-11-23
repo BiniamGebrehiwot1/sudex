@@ -5,9 +5,9 @@ import (
 	"encoding/json"
 	"testing"
 
-	actool "github.com/Autumn-27/norma/tool"
 	"sudex/agent"
 	"sudex/db"
+	actool "sudex/norma/tool"
 )
 
 func names(tools []actool.CoreTool) map[string]actool.CoreTool {

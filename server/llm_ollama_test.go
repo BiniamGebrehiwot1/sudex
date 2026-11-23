@@ -10,9 +10,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Autumn-27/norma/llm"
 	"sudex/agent"
 	"sudex/db"
+	"sudex/norma/llm"
 )
 
 // ConfigFrom("ollama", ...) must normalize to the keyless sentinel with our own

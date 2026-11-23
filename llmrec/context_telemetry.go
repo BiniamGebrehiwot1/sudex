@@ -6,8 +6,8 @@ import (
 	"os"
 	"strings"
 
-	"github.com/Autumn-27/norma/llm"
 	"sudex/db"
+	"sudex/norma/llm"
 )
 
 // ContextTelemetryEnv is the opt-in environment flag enabling per-call context

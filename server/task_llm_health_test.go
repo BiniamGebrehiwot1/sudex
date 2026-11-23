@@ -5,10 +5,10 @@ import (
 	"fmt"
 	"testing"
 
-	"github.com/Autumn-27/norma/llm"
 	"sudex/agent"
 	"sudex/db"
 	"sudex/llmpool"
+	"sudex/norma/llm"
 )
 
 // healthHooks runs one logical call on p and reports every physical attempt to

@@ -24,9 +24,6 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/Autumn-27/norma/llm"
-	actool "github.com/Autumn-27/norma/tool"
-	"github.com/Autumn-27/norma/transcript"
 	"sudex/agent"
 	"sudex/archivestore"
 	"sudex/db"
@@ -34,6 +31,9 @@ import (
 	"sudex/intercept"
 	"sudex/llmpool"
 	"sudex/llmrec"
+	"sudex/norma/llm"
+	actool "sudex/norma/tool"
+	"sudex/norma/transcript"
 	"sudex/report"
 	"sudex/traffic"
 )

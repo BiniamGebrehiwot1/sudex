@@ -4,8 +4,8 @@ import (
 	"context"
 	"encoding/json"
 
-	actool "github.com/Autumn-27/norma/tool"
 	"sudex/db"
+	actool "sudex/norma/tool"
 )
 
 // Task credential tools (#3): a per-task record of test accounts. User-declared

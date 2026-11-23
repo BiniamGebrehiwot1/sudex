@@ -6,9 +6,9 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"github.com/Autumn-27/norma/llm"
 	"sudex/agent"
 	"sudex/llmrec"
+	"sudex/norma/llm"
 )
 
 // stopReasonProvider ends a streamed call with the given stop reason and no

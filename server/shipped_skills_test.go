@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Autumn-27/norma/skill"
+	"sudex/norma/skill"
 )
 
 // Every skill shipped in the repository's skills/ directory must parse cleanly

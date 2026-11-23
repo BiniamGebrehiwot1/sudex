@@ -6,10 +6,10 @@ import (
 	"sync"
 	"time"
 
-	"github.com/Autumn-27/norma/llm"
 	"sudex/agent"
 	"sudex/db"
 	"sudex/llmpool"
+	"sudex/norma/llm"
 )
 
 // Server-side wiring for LLM pooling (failover). Design: docs/llm-polling-design.md:

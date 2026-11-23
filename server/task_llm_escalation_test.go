@@ -6,8 +6,8 @@ import (
 	"iter"
 	"testing"
 
-	"github.com/Autumn-27/norma/llm"
 	"sudex/db"
+	"sudex/norma/llm"
 )
 
 type failingProvider struct{ err error }

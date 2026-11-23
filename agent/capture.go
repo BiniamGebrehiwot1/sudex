@@ -6,11 +6,11 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/Autumn-27/norma/agentcore"
-	"github.com/Autumn-27/norma/harness"
-	"github.com/Autumn-27/norma/llm"
 	"sudex/db"
 	"sudex/intercept"
+	"sudex/norma/agentcore"
+	"sudex/norma/harness"
+	"sudex/norma/llm"
 	"sudex/sidequestion"
 )
 

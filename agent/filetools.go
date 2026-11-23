@@ -15,7 +15,7 @@ import (
 	"sort"
 	"strings"
 
-	actool "github.com/Autumn-27/norma/tool"
+	actool "sudex/norma/tool"
 )
 
 // Confined file tools. The SDK's Read/Write/Edit/MultiEdit/LS/Glob/Grep run inside

@@ -10,10 +10,10 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"github.com/Autumn-27/norma/llm"
 	"sudex/db"
 	"sudex/guard"
 	"sudex/intercept"
+	"sudex/norma/llm"
 )
 
 // Every agent kind hands its tool calls to the hooks it is given, on the context

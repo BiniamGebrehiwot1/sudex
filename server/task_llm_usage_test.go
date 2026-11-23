@@ -8,10 +8,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Autumn-27/norma/llm"
 	"sudex/agent"
 	"sudex/db"
 	"sudex/llmrec"
+	"sudex/norma/llm"
 )
 
 // Usage reported by one failed attempt, and by a successful one. A stream

@@ -13,10 +13,10 @@ import (
 	"strconv"
 	"unicode/utf8"
 
-	actool "github.com/Autumn-27/norma/tool"
 	"sudex/agent"
 	"sudex/db"
 	"sudex/evidence"
+	actool "sudex/norma/tool"
 )
 
 func (s *Server) evidenceStore() *evidence.Store {

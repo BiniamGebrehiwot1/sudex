@@ -9,11 +9,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Autumn-27/norma/llm"
 	"sudex/agent"
 	"sudex/db"
 	"sudex/guard"
 	"sudex/intercept"
+	"sudex/norma/llm"
 )
 
 // Target-gate wiring: every platform-owned session starts on a context that

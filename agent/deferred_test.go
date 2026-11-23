@@ -5,8 +5,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Autumn-27/norma/llm"
-	actool "github.com/Autumn-27/norma/tool"
+	"sudex/norma/llm"
+	actool "sudex/norma/tool"
 )
 
 func TestDeferredSystem_NoGlobal(t *testing.T) {

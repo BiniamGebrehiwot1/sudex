@@ -12,10 +12,10 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	actool "github.com/Autumn-27/norma/tool"
 	"sudex/agent"
 	"sudex/db"
 	"sudex/intercept"
+	actool "sudex/norma/tool"
 )
 
 func (s *Server) listActiveFindingRetests(w http.ResponseWriter, r *http.Request) {

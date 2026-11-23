@@ -11,7 +11,7 @@ import (
 	"strings"
 	"unicode"
 
-	actool "github.com/Autumn-27/norma/tool"
+	actool "sudex/norma/tool"
 )
 
 // Tool RAG: a lexical PROJECTION of an agent's already-bound tool list. It runs in

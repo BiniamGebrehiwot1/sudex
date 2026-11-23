@@ -14,8 +14,8 @@ import (
 	"testing"
 	"time"
 
-	actool "github.com/Autumn-27/norma/tool"
 	"sudex/agent"
+	actool "sudex/norma/tool"
 )
 
 // Root test of the command-output spill. The agent turned <run dir>/cmd-output into

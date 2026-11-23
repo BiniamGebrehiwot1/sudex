@@ -20,8 +20,8 @@ import (
 	"testing"
 	"time"
 
-	actool "github.com/Autumn-27/norma/tool"
 	"sudex/agent"
+	actool "sudex/norma/tool"
 )
 
 // Root tests of the three executor paths: the Bash tool through the PATH shim, a

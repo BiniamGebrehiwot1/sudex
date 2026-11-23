@@ -11,8 +11,8 @@ import (
 	"sync"
 	"testing"
 
-	actool "github.com/Autumn-27/norma/tool"
 	"sudex/db"
+	actool "sudex/norma/tool"
 )
 
 var (

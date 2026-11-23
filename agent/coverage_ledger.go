@@ -6,8 +6,8 @@ import (
 	"fmt"
 	"strings"
 
-	actool "github.com/Autumn-27/norma/tool"
 	"sudex/db"
+	actool "sudex/norma/tool"
 )
 
 // recordCoverage writes one coverage-ledger entry (db/coverage_ledger.go). It is a

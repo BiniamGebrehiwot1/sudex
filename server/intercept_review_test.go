@@ -7,9 +7,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Autumn-27/norma/llm"
 	"sudex/db"
 	"sudex/intercept"
+	"sudex/norma/llm"
 )
 
 type reviewCaptureProvider struct{ request llm.CompletionRequest }

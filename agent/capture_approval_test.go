@@ -5,13 +5,13 @@ import (
 	"encoding/json"
 	"testing"
 
-	"github.com/Autumn-27/norma/agentcore"
-	"github.com/Autumn-27/norma/llm"
-	"github.com/Autumn-27/norma/permission"
-	"github.com/Autumn-27/norma/tool"
 	"sudex/db"
 	"sudex/guard"
 	"sudex/intercept"
+	"sudex/norma/agentcore"
+	"sudex/norma/llm"
+	"sudex/norma/permission"
+	"sudex/norma/tool"
 )
 
 // Exercise the actual SDK event -> hook -> execution -> result path. No real

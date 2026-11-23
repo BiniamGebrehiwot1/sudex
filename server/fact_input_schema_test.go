@@ -7,8 +7,8 @@ import (
 	"testing"
 	"time"
 
-	actool "github.com/Autumn-27/norma/tool"
 	"sudex/agent"
+	actool "sudex/norma/tool"
 )
 
 func TestRecordFactInputSchemaUpgrade(t *testing.T) {

@@ -6,9 +6,9 @@ import (
 	"sync/atomic"
 	"testing"
 
-	actool "github.com/Autumn-27/norma/tool"
 	"sudex/egress"
 	"sudex/intercept"
+	actool "sudex/norma/tool"
 )
 
 // pinNoiseOff runs t with the off noise profile, whatever SUDEX_NOISE_PROFILE says.

@@ -22,13 +22,13 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Autumn-27/norma/agentcore"
-	"github.com/Autumn-27/norma/compaction"
-	"github.com/Autumn-27/norma/llm"
-	acperm "github.com/Autumn-27/norma/permission"
-	actool "github.com/Autumn-27/norma/tool"
-	"github.com/Autumn-27/norma/transcript"
 	"sudex/llmrec"
+	"sudex/norma/agentcore"
+	"sudex/norma/compaction"
+	"sudex/norma/llm"
+	acperm "sudex/norma/permission"
+	actool "sudex/norma/tool"
+	"sudex/norma/transcript"
 )
 
 // Config describes the LLM backend resolved from the environment.

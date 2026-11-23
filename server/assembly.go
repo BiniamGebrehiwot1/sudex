@@ -8,10 +8,10 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/Autumn-27/norma/skill"
-	actool "github.com/Autumn-27/norma/tool"
 	"sudex/agent"
 	"sudex/db"
+	"sudex/norma/skill"
+	actool "sudex/norma/tool"
 	"sudex/traffic"
 )
 

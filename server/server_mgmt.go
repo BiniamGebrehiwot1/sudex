@@ -29,11 +29,11 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"github.com/Autumn-27/norma/llm"
-	"github.com/Autumn-27/norma/skill"
 	"sudex/agent"
 	"sudex/db"
 	"sudex/intercept"
+	"sudex/norma/llm"
+	"sudex/norma/skill"
 	"sudex/notify"
 )
 

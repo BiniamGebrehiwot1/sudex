@@ -12,11 +12,11 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/Autumn-27/norma/llm"
 	"sudex/db"
 	"sudex/guard"
 	"sudex/intercept"
 	"sudex/llmrec"
+	"sudex/norma/llm"
 )
 
 // judgeWorkerLane is the usage-ledger "worker" label for intercept fallback-judge

@@ -9,8 +9,8 @@ import (
 	"strings"
 	"testing"
 
-	actool "github.com/Autumn-27/norma/tool"
 	"sudex/db"
+	actool "sudex/norma/tool"
 )
 
 // A benign bbot output: one in-scope host, one out-of-scope host, one event

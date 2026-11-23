@@ -10,9 +10,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Autumn-27/norma/llm"
 	"sudex/agent"
 	"sudex/db"
+	"sudex/norma/llm"
 )
 
 func TestLLMProfilePinRoundTrip(t *testing.T) {

@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Autumn-27/norma/llm"
+	"sudex/norma/llm"
 	"sudex/sidequestion"
 )
 

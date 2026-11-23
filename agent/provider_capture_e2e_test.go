@@ -9,8 +9,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Autumn-27/norma/llm"
 	"sudex/llmrec"
+	"sudex/norma/llm"
 )
 
 // End-to-end through a real norma provider: the Capture rides the context into

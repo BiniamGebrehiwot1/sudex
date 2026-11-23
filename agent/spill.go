@@ -7,8 +7,8 @@ import (
 	"path/filepath"
 	"strconv"
 
-	"github.com/Autumn-27/norma/harness"
-	"github.com/Autumn-27/norma/llm"
+	"sudex/norma/harness"
+	"sudex/norma/llm"
 )
 
 // Command-output spills. Norma's tool.Capture writes an oversized tool output to a

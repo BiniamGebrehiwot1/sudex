@@ -14,11 +14,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Autumn-27/norma/llm"
-	actool "github.com/Autumn-27/norma/tool"
 	"sudex/agent"
 	"sudex/db"
 	"sudex/intercept"
+	"sudex/norma/llm"
+	actool "sudex/norma/tool"
 )
 
 type retestProvider struct {

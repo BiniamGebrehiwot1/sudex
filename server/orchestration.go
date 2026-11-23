@@ -11,11 +11,11 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Autumn-27/norma/permission"
-	actool "github.com/Autumn-27/norma/tool"
 	"sudex/agent"
 	"sudex/db"
 	"sudex/intercept"
+	"sudex/norma/permission"
+	actool "sudex/norma/tool"
 )
 
 // jsonResult marshals v to a JSON tool result.

@@ -18,13 +18,13 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Autumn-27/norma/permission"
-	actool "github.com/Autumn-27/norma/tool"
 	"sudex/config"
 	"sudex/db"
 	"sudex/egress"
 	"sudex/guard"
 	"sudex/intercept"
+	"sudex/norma/permission"
+	actool "sudex/norma/tool"
 	"sudex/notify"
 )
 

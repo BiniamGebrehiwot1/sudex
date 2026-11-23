@@ -13,12 +13,12 @@ import (
 	"sync"
 	"time"
 
-	"github.com/Autumn-27/norma/llm"
-	"github.com/Autumn-27/norma/transcript"
 	"sudex/agent"
 	"sudex/db"
 	"sudex/llmpool"
 	"sudex/llmrec"
+	"sudex/norma/llm"
+	"sudex/norma/transcript"
 )
 
 type taskAgentBundle struct {

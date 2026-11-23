@@ -14,10 +14,10 @@ import (
 	"strings"
 	"time"
 
-	actool "github.com/Autumn-27/norma/tool"
 	"sudex/agent"
 	"sudex/db"
 	"sudex/intercept"
+	actool "sudex/norma/tool"
 )
 
 const askOperatorMaxImage = 10 << 20

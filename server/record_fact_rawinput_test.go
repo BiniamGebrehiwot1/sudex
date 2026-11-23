@@ -5,9 +5,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Autumn-27/norma/harness"
-	"github.com/Autumn-27/norma/llm"
-	actool "github.com/Autumn-27/norma/tool"
+	"sudex/norma/harness"
+	"sudex/norma/llm"
+	actool "sudex/norma/tool"
 
 	"sudex/agent"
 	"sudex/db"

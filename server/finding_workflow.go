@@ -8,9 +8,9 @@ import (
 	"log"
 	"strconv"
 
-	actool "github.com/Autumn-27/norma/tool"
 	"sudex/agent"
 	"sudex/db"
+	actool "sudex/norma/tool"
 	"sudex/traffic"
 )
 

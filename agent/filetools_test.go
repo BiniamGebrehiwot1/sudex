@@ -10,7 +10,7 @@ import (
 	"strings"
 	"testing"
 
-	actool "github.com/Autumn-27/norma/tool"
+	actool "sudex/norma/tool"
 )
 
 const confinedSecret = "TOPSECRET-confined-tools"

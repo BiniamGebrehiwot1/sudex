@@ -10,9 +10,9 @@ import (
 	"testing"
 	"time"
 
-	actool "github.com/Autumn-27/norma/tool"
 	"sudex/db"
 	"sudex/intercept"
+	actool "sudex/norma/tool"
 	"sudex/traffic"
 )
 

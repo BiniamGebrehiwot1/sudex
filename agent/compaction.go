@@ -26,9 +26,9 @@ import (
 	"sync"
 	"time"
 
-	"github.com/Autumn-27/norma/llm"
-	"github.com/Autumn-27/norma/transcript"
 	"sudex/db"
+	"sudex/norma/llm"
+	"sudex/norma/transcript"
 )
 
 // Compactor performs background cold-node compaction for many explorations.

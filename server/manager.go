@@ -17,7 +17,6 @@ import (
 	"sync/atomic"
 	"time"
 
-	actool "github.com/Autumn-27/norma/tool"
 	"sudex/agent"
 	"sudex/config"
 	pgdb "sudex/db"
@@ -25,6 +24,7 @@ import (
 	"sudex/enrich"
 	"sudex/guard"
 	"sudex/intercept"
+	actool "sudex/norma/tool"
 	"sudex/traffic"
 	"sudex/traffic/rewrite"
 )

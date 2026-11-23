@@ -9,8 +9,8 @@ import (
 	"strings"
 	"time"
 
-	actool "github.com/Autumn-27/norma/tool"
 	"sudex/db"
+	actool "sudex/norma/tool"
 )
 
 // Platform operation tools (for the built-in Auto agent): create/edit skills,

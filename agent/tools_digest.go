@@ -12,8 +12,8 @@ import (
 	"fmt"
 	"sort"
 
-	actool "github.com/Autumn-27/norma/tool"
 	"sudex/db"
+	actool "sudex/norma/tool"
 )
 
 // digestMemberEntry builds the compact per-member view expand_digest returns —

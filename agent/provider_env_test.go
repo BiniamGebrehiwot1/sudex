@@ -3,7 +3,7 @@ package agent
 import (
 	"testing"
 
-	"github.com/Autumn-27/norma/llm"
+	"sudex/norma/llm"
 )
 
 // SUDEX_LLM_PROVIDER is matched regardless of case and surrounding spaces. A

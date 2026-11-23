@@ -7,8 +7,8 @@ import (
 	"strings"
 	"testing"
 
-	actool "github.com/Autumn-27/norma/tool"
 	"sudex/db"
+	actool "sudex/norma/tool"
 )
 
 // normalizeFactSource: empty is inference, every enum value is kept, case and

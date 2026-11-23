@@ -8,14 +8,14 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Autumn-27/norma/agentcore"
-	"github.com/Autumn-27/norma/llm"
-	"github.com/Autumn-27/norma/permission"
-	actool "github.com/Autumn-27/norma/tool"
-	"github.com/Autumn-27/norma/transcript"
 	"sudex/db"
 	"sudex/guard"
 	"sudex/intercept"
+	"sudex/norma/agentcore"
+	"sudex/norma/llm"
+	"sudex/norma/permission"
+	actool "sudex/norma/tool"
+	"sudex/norma/transcript"
 )
 
 // ChatAgent is the generic, task-independent conversational runner behind the chat

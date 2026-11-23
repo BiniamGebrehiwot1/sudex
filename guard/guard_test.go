@@ -9,9 +9,9 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/Autumn-27/norma/hook"
 	"sudex/db"
 	"sudex/intercept"
+	"sudex/norma/hook"
 )
 
 // A guard with no interceptor no longer hard-blocks anything: destructive/exfil

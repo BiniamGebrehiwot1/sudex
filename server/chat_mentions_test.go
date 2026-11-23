@@ -13,9 +13,9 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/Autumn-27/norma/llm"
 	"sudex/agent"
 	"sudex/db"
+	"sudex/norma/llm"
 )
 
 func TestChatMentionParsing(t *testing.T) {
