@@ -1,0 +1,28 @@
+sudex
+=====
+
+sudex is free software under the GNU Affero General Public License, version 3.
+The full text is in the LICENSE file.
+
+Modified version
+----------------
+
+sudex is a modified version of an AGPL-3.0 licensed project by BaaRai
+(https://github.com/BaaRai) and contributors, itself the English translation and
+continuation of the original project by Autumn-27 (https://github.com/Autumn-27)
+and contributors. It was renamed and restyled on 2026-11-23 and has been modified
+since; CHANGELOG.md lists the changes.
+
+Copyright remains with the respective authors and contributors. sudex is not
+affiliated with or endorsed by the earlier projects or their authors.
+
+Third-party components
+----------------------
+
+- The web console is based on a template by Mohammed Arham Khan, MIT License; see
+  web/LICENSE.
+- IBM Plex fonts, Copyright 2017 IBM Corp., SIL Open Font License 1.1; see
+  web/src/lib/fonts/ibm-plex/LICENSE.txt.
+- Icon and status shapes from @carbon/icons, Copyright IBM Corp., Apache License 2.0
+  (https://www.apache.org/licenses/LICENSE-2.0).
+- The agent runtime is the norma SDK; go.mod names its source.
