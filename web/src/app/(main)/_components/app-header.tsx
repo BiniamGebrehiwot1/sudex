@@ -16,8 +16,7 @@ import { LayoutControls } from "./sidebar/layout-controls";
 import { SearchDialog } from "./sidebar/search-dialog";
 import { ThemeSwitcher } from "./sidebar/theme-switcher";
 
-// Carbon UI shell header: 48px, full width above the side nav. It carries the `dark` class so
-// it stays on G100 tokens in both themes (a Carbon high-contrast moment).
+// Carbon UI shell header: 48px, full width above the side nav, on the tokens of the current theme.
 export function AppHeader() {
   const currentUser = useCurrentUser();
   const [version, setVersion] = useState("");
@@ -32,7 +31,7 @@ export function AppHeader() {
   return (
     <header
       className={cn(
-        "dark z-50 flex h-12 w-full shrink-0 items-center justify-between border-b bg-[#161616] text-[#f4f4f4]",
+        "z-50 flex h-12 w-full shrink-0 items-center justify-between border-b bg-background text-foreground",
         "[html[data-navbar-style=scroll]_&]:relative [html[data-navbar-style=sticky]_&]:sticky [html[data-navbar-style=sticky]_&]:top-0",
       )}
     >

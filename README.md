@@ -1,6 +1,9 @@
 <div align="center">
 
-<img src="web/public/logo.svg" width="420" alt="sudex" />
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="web/public/logo-dark.svg" />
+  <img src="web/public/logo.svg" width="420" alt="sudex" />
+</picture>
 
 # sudex
 
