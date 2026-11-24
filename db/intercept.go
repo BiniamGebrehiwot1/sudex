@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -135,6 +136,9 @@ func (d *DB) CreateInterceptPending(ruleID, convID int64, taskID, agentName, too
 INSERT INTO intercept_pending(rule_id, conversation_id, task_id, agent_name, tool_name, tool_input, reason, decision_source, audit)
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING id`,
 		ruleIDPtr, convIDPtr, taskIDPtr, agentName, toolName, raw, reason, interceptSource(ruleID, reason), firstAudit(audits)).Scan(&id)
+	if err == nil {
+		d.recordApprovalEvent(id, taskID, strconv.FormatInt(convID, 10), agentName, toolName, nil)
+	}
 	return id, err
 }
 

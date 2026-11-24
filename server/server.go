@@ -1789,6 +1789,46 @@ type taskCredentialReq struct {
 	Note     string `json:"note"`
 }
 
+// scopeSeeds returns the hosts a scope names outright, which can be recorded as the
+// task's first assets, and whether the rules are a scope at all. A wildcard or a range
+// names no single host.
+func scopeSeeds(rules []db.TaskInterceptRuleInput) (hosts []string, scoped bool) {
+	for _, r := range rules {
+		if !r.Enabled || r.Action != "allow" {
+			continue
+		}
+		switch r.Kind {
+		case "exact_domain", "exact_ip":
+			hosts = append(hosts, strings.TrimSpace(r.Pattern))
+			scoped = true
+		case "fuzzy_domain", "cidr":
+			scoped = true
+		}
+	}
+	return hosts, scoped
+}
+
+// defaultTaskDescription names a task the operator gave no description.
+func defaultTaskDescription(req createTaskReq) string {
+	var targets []string
+	for _, r := range req.InterceptRules {
+		if line := (db.AssetInterceptRule{Kind: r.Kind, Pattern: r.Pattern}).ScopeLine(); r.Action == "allow" && line != "" {
+			if len(targets) == 3 {
+				targets = append(targets, "…")
+				break
+			}
+			targets = append(targets, line)
+		}
+	}
+	if len(targets) == 0 {
+		if line := firstLine(strings.TrimSpace(req.Goal), 80); line != "" {
+			return line
+		}
+		return "Unnamed task"
+	}
+	return "Authorised test of " + strings.Join(targets, ", ")
+}
+
 func (s *Server) createTask(w http.ResponseWriter, r *http.Request) {
 	var req createTaskReq
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
@@ -1799,16 +1839,12 @@ func (s *Server) createTask(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if strings.TrimSpace(req.Description) == "" {
-		req.Description = "Unnamed task"
+		req.Description = defaultTaskDescription(req)
 	}
 	if len(req.LLMProfileIDs) == 0 && req.LLMProfileID != nil {
 		req.LLMProfileIDs = []int64{*req.LLMProfileID}
 	}
 	if err := s.validateTaskProfileIDs(req.LLMProfileIDs); err != nil {
-		writeErr(w, 400, err.Error())
-		return
-	}
-	if err := goalGateCheck(req.Goal); err != nil {
 		writeErr(w, 400, err.Error())
 		return
 	}
@@ -1843,6 +1879,11 @@ func (s *Server) createTask(w http.ResponseWriter, r *http.Request) {
 	interceptRules, err := buildTaskInterceptRules(req.InterceptRules)
 	if err != nil {
 		writeErr(w, 400, "invalid task-level intercept rules: "+err.Error())
+		return
+	}
+	scopeHosts, scoped := scopeSeeds(interceptRules)
+	if err := goalGateCheck(req.Goal, scoped); err != nil {
+		writeErr(w, 400, err.Error())
 		return
 	}
 	if req.TargetGate == nil {
@@ -1887,7 +1928,7 @@ func (s *Server) createTask(w http.ResponseWriter, r *http.Request) {
 	}
 	// Shared post-create flow (seed + seed intent + background goal decomposition + engine.Run), reusing the same launchTask as spawn_task.
 	// launchTask is async internally and never blocks the UI — goal decomposition visibly proceeds in the background.
-	s.launchTask(t, req.Description+" "+req.Goal, req.SeedFirstIntent != nil && *req.SeedFirstIntent)
+	s.launchTask(t, strings.Join(append([]string{req.Description, req.Goal}, scopeHosts...), " "), req.SeedFirstIntent != nil && *req.SeedFirstIntent)
 	writeJSON(w, 201, taskDTO(t, s.resolvedTaskStatus(t)))
 }
 
@@ -3985,6 +4026,7 @@ func (s *Server) settingsPayload() map[string]any {
 		"llm_pool_enabled":       s.m.LLMPoolEnabled(),
 		"llm_pool_bind_fallback": s.m.LLMPoolBindFallback(),
 		// operation-constraint injection scope (default both on): splices this task's allow/deny constraints into the matching agents' system prompts.
+		"approval_wait_minutes":      int(s.m.interceptor.ApprovalWait() / time.Minute),
 		"constraints_inject_planner": s.constraintInjectPlanner(),
 		"constraints_inject_worker":  s.constraintInjectWorker(),
 		// Experimental: noa model-driven context compaction (default off). When on, noa takes over context
@@ -4079,12 +4121,24 @@ func (s *Server) putSettings(w http.ResponseWriter, r *http.Request) {
 		NotifyAssetsMaxShown  *int `json:"notify_assets_max_shown"`
 		// Target noise profile: off|quiet|balanced|aggressive; null = unchanged. Applies to the next request, no agent rebuild.
 		NoiseProfile *string `json:"noise_profile"`
+		// How long a call waits for a human approval, in minutes; applies to the next run.
+		ApprovalWaitMinutes *int `json:"approval_wait_minutes"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		writeErr(w, 400, err.Error())
 		return
 	}
 	// Validated before any other field is written, so a bad value changes nothing.
+	if m := req.ApprovalWaitMinutes; m != nil {
+		if *m < intercept.MinApprovalWait || *m > intercept.MaxApprovalWait {
+			writeErr(w, 400, fmt.Sprintf("approval_wait_minutes must be between %d and %d", intercept.MinApprovalWait, intercept.MaxApprovalWait))
+			return
+		}
+		if err := s.m.pg.SetSetting(intercept.SettingApprovalWait, strconv.Itoa(*m)); err != nil {
+			writeErr(w, 500, err.Error())
+			return
+		}
+	}
 	var noise egress.Profile
 	if req.NoiseProfile != nil {
 		var ok bool
@@ -4493,7 +4547,7 @@ func (s *Server) chat(w http.ResponseWriter, r *http.Request) {
 				a.Worker = "mainagent"
 				emit(a)
 			})
-			gctx = intercept.WithTargetScope(gctx, t.targetScope(intercept.DefaultTargetWaitBound))
+			gctx = intercept.WithTargetScope(gctx, t.targetScope(s.m.interceptor.ApprovalWait()))
 			s.engine.BeginLLMCall(t.ID)
 			_, err := ma.Chat(gctx, maTaskID, mainSeg, s.m.Assets(), t.Store, t.Goal, agentMsg, t.TargetGuard.Hooks(), emit, t.Notify, resume, t.NotifyGoal, t.NotifyHint)
 			s.engine.EndLLMCall(t.ID)

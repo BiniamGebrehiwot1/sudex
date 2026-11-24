@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"sudex/db"
+	"sudex/norma/runclock"
 )
 
 // Block codes a target request can end with. They are carried in the
@@ -157,6 +158,8 @@ func (i *Interceptor) RequestTargets(ctx context.Context, scope TargetScope, too
 	if scope.WaitBound <= 0 {
 		return blocked(waiters[0], TargetApprovalPending, "this call does not wait for approvals; the request stays open")
 	}
+	// The wait is not charged to the agent's run.
+	defer runclock.Pause(ctx)()
 	bound := time.NewTimer(scope.WaitBound)
 	defer bound.Stop()
 
@@ -164,11 +167,11 @@ func (i *Interceptor) RequestTargets(ctx context.Context, scope TargetScope, too
 	if merged != nil {
 		var ruleTimeout <-chan time.Time
 		if mergedAsk.TimeoutEnabled {
-			secs := mergedAsk.TimeoutSeconds
-			if secs <= 0 {
-				secs = 60
+			wait := time.Duration(mergedAsk.TimeoutSeconds) * time.Second
+			if wait <= 0 {
+				wait = i.ApprovalWait()
 			}
-			timer := time.NewTimer(time.Duration(secs) * time.Second)
+			timer := time.NewTimer(wait)
 			defer timer.Stop()
 			ruleTimeout = timer.C
 		}

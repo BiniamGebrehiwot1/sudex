@@ -37,6 +37,7 @@ import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectVa
 import { Skeleton } from "@/components/ui/skeleton";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { api } from "@/lib/api";
+import { parseScopeLine } from "@/lib/scope.mjs";
 import type {
   InterceptApprovalFilter,
   InterceptApprovalRow,
@@ -165,10 +166,9 @@ function RiskBadge({ risk }: { risk?: InterceptRisk }) {
   );
 }
 
-// A request of the target gate has no rule; its text always names the target first
-// (intercept.targetReason).
+// A request of the target gate: to contact a host outside the scope.
 function isTargetRequest(row: InterceptApprovalRow) {
-  return !row.rule_id && /(^|\s)Target \S+( \(port not declared: every port\))? is (not approved|pinned) for /.test(row.reason ?? "");
+  return row.decision_source === "target";
 }
 
 function MatchCell({ row, showReason = true }: { row: InterceptApprovalRow; showReason?: boolean }) {
@@ -391,6 +391,48 @@ function DecisionActions({ row, busy, decide }: { row: InterceptApprovalRow; bus
   );
 }
 
+// AddToScopeAction approves a target and puts it in the task's scope, so that the task
+// is not asked about it again (another port, or a new address of the same name).
+function AddToScopeAction({
+  taskId,
+  id,
+  target,
+  busy,
+  decide,
+}: {
+  taskId: string;
+  id: number;
+  target: InterceptTarget;
+  busy: boolean;
+  decide: Decide;
+}) {
+  const [saving, setSaving] = React.useState(false);
+  const rule = parseScopeLine(target.host);
+  if (!rule) return null;
+  async function run() {
+    if (!rule) return;
+    setSaving(true);
+    try {
+      await api.createTaskInterceptRule(taskId, { ...rule, note: t("added from an approval") });
+      await decide(id, "allowed");
+    } catch (e) {
+      toast.error((e as Error).message);
+    } finally {
+      setSaving(false);
+    }
+  }
+  return (
+    <div className="flex flex-col gap-1">
+      <Button size="sm" variant="outline" className="self-start" disabled={busy || saving} onClick={() => void run()}>
+        {t("Allow and add {host} to the scope", { host: target.host })}
+      </Button>
+      <p className="text-muted-foreground text-xs">
+        {t("Only if you are authorised to test it: the agents of this task may then use it without asking.")}
+      </p>
+    </div>
+  );
+}
+
 // AlwaysAllowAction creates an argv allow rule from a pending Bash request.
 // The prefix comes from the server; the request itself stays pending.
 function AlwaysAllowAction({ id, prefix }: { id: number; prefix?: string }) {
@@ -564,6 +606,9 @@ export function ApprovalDetail({
             ) : null}
           </dl>
           {!readOnly ? <DecisionActions row={current} busy={busy} decide={decide} /> : null}
+          {!readOnly && current.status === "pending" && row.task_id && audit?.targets?.length === 1 ? (
+            <AddToScopeAction taskId={row.task_id} id={row.id} target={audit.targets[0]} busy={busy} decide={decide} />
+          ) : null}
           {/* A command rule cannot stand in for the approval of a target. */}
           {!readOnly && current.status === "pending" && row.tool_name === "Bash" && !isTargetRequest(current) ? (
             <AlwaysAllowAction id={row.id} prefix={detail?.always_allow_prefix} />

@@ -29,6 +29,15 @@ func taskClockFrom(ctx context.Context) TaskClock {
 	return TaskClock{}
 }
 
+// taskDeadline is the end of the run that waiting for an approval does not move: the
+// task's own deadline, zero when it has none.
+func taskDeadline(tc TaskClock) time.Time {
+	if tc.DeadlineUnix <= 0 {
+		return time.Time{}
+	}
+	return time.Unix(tc.DeadlineUnix, 0)
+}
+
 // clampMaxDuration folds a task deadline into a run's own wall-clock budget.
 //   - ownBudget = the agent's own run_seconds (0 = unlimited).
 //   - Returns eff = the MaxDuration to use (floored at 1s so we never pass ≤0, which

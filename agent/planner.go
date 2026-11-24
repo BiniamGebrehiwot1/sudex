@@ -532,6 +532,7 @@ func (p *Planner) Plan(ctx context.Context, taskID int64, as *db.AssetStore, ts 
 	taskDir := ensureRunDir(p.workDir, taskID, 0)
 	ctx = intercept.WithReviewContext(ctx, taskDir, intercept.ReviewBackground{})
 	sysBody := plannerSystem(goal, p.workDir, taskDir) + frameLessonsBlock(p.lessonsBlock)
+	sysBody += scopeBlock(as, taskID)
 	constraints := ""
 	if p.wantConstraints() {
 		constraints = constraintBlock(ts)
@@ -570,7 +571,8 @@ func (p *Planner) Plan(ctx context.Context, taskID int64, as *db.AssetStore, ts 
 		WorkingDir:            taskDir,                              // the main run directory <workDir>/tasks/<taskID>/main
 		ToolOutputDir:         TaskToolOutputDir(p.workDir, taskID, taskDir),
 		MaxTurns:              p.maxTurns, // 0 = unlimited (configurable in agent management)
-		MaxDuration:           maxDur,     // 0=unlimited; with a deadline = time remaining until it
+		HardDeadline:          taskDeadline(tc),
+		MaxDuration:           maxDur, // 0=unlimited; with a deadline = time remaining until it
 		Compaction:            compactionConfig(p.compactionWindow()),
 		// Planning todos shared across wake-ups: keep the serial chain across rounds (the session is new; the store isn't).
 		Todos: p.todoFor(ts.ID()),

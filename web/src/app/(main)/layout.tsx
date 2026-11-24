@@ -4,6 +4,7 @@ import type { ReactNode } from "react";
 import * as React from "react";
 
 import { AppSidebar } from "@/app/(main)/_components/sidebar/app-sidebar";
+import { ApprovalAlerts } from "@/components/approval-alerts";
 import { EmergencyStopBanner, EmergencyStopProvider } from "@/components/emergency-stop";
 import { UnprovenConfirmHost } from "@/components/unproven-confirm";
 import { SidebarInset, SidebarProvider } from "@/components/ui/sidebar";
@@ -64,6 +65,7 @@ export default function Layout({ children }: Readonly<{ children: ReactNode }>) 
 
   return (
     <EmergencyStopProvider>
+    <ApprovalAlerts>
     <SidebarProvider
       defaultOpen={defaultOpen}
       className="flex-col"
@@ -91,6 +93,7 @@ export default function Layout({ children }: Readonly<{ children: ReactNode }>) 
       </SidebarInset>
       </div>
     </SidebarProvider>
+    </ApprovalAlerts>
     <UnprovenConfirmHost />
     </EmergencyStopProvider>
   );

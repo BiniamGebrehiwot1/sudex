@@ -147,6 +147,7 @@ jobs:
       - run: npm run test:polling
       - run: npm run test:replay
       - run: npm run test:scope
+      - run: npm run test:goal
       - run: npm run test:upload
       - run: npm run test:traffic-stream
       - run: npm run test:i18n

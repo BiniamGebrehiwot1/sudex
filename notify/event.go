@@ -13,7 +13,7 @@ package notify
 // low" content. As a bonus, fan-out and rendering do not need to JOIN the
 // findings/tasks/assets tables.
 type Snapshot struct {
-	// Event kind: finding_created / finding_status_changed
+	// Event kind: finding_created / finding_status_changed / approval_requested
 	Kind      string  `json:"kind"`
 	FindingID int64   `json:"finding_id"`
 	TaskID    int64   `json:"task_id"`
@@ -25,6 +25,9 @@ type Snapshot struct {
 	// Non-empty only when kind=finding_status_changed.
 	FromStatus string `json:"from_status,omitempty"`
 	ToStatus   string `json:"to_status,omitempty"`
+	// Non-zero only when kind=approval_requested. Name then says who asks for what, and
+	// Summary where it leads; neither carries the command, which can hold credentials.
+	ApprovalID int64 `json:"approval_id,omitempty"`
 }
 
 // Item is a single vulnerability to be pushed, rendered by channels.

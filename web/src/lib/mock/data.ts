@@ -3503,6 +3503,7 @@ export const interceptHistory: InterceptApprovalRow[] = [
     agent_name: "work#3",
     tool_name: "Bash",
     tool_input: { command: "curl -sI https://static.partner.example/app.js" },
+    decision_source: "target",
     status: "pending",
     reason:
       "Target static.partner.example:443 is not approved for task #1. It resolves to 198.51.100.24 (resolver: system). Approving pins these addresses for task #1 until revoked.",

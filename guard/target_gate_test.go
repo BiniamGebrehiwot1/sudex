@@ -362,7 +362,7 @@ func (g *gateDB) rule(action, marker string) db.InterceptRule {
 // judge turns the fallback judge on with a fixed verdict.
 func (g *gateDB) judge(action string) {
 	g.t.Helper()
-	cfg := g.ic.GetJudgeConfig()
+	cfg, _ := g.ic.GetJudgeConfig()
 	on := cfg
 	on.Enabled, on.Mode = true, intercept.JudgeModeFreeform
 	if err := g.ic.SetJudgeConfig(on); err != nil {

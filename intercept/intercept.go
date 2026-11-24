@@ -19,6 +19,7 @@ import (
 	"log"
 	"net"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -27,6 +28,7 @@ import (
 
 	"sudex/config"
 	"sudex/db"
+	"sudex/norma/runclock"
 )
 
 // ctxKey is the unexported context key type to avoid collisions.
@@ -83,9 +85,35 @@ func taskEmitFromCtx(ctx context.Context) func(db.Activity) {
 // targetScopeCtxKey is a separate unexported key type for the target-gate scope.
 type targetScopeCtxKey struct{}
 
+// SettingApprovalWait is the settings key of the approval wait, in minutes.
+const SettingApprovalWait = "approval_wait_minutes"
+
+// Bounds of the approval wait, in minutes.
+const (
+	MinApprovalWait = 1
+	MaxApprovalWait = 240
+)
+
+// PlannerWaitBound caps the approval wait of a planner round: the whole task waits
+// with it, while a worker holds up only its own intent.
+const PlannerWaitBound = 5 * time.Minute
+
+// ApprovalWait is how long a call waits for a human before it is answered without one:
+// the operator's setting, DefaultTargetWaitBound when unset or unreadable.
+func (i *Interceptor) ApprovalWait() time.Duration {
+	if i == nil || i.db == nil {
+		return DefaultTargetWaitBound
+	}
+	minutes := i.getSettingInt(SettingApprovalWait, 0)
+	if minutes < MinApprovalWait || minutes > MaxApprovalWait {
+		return DefaultTargetWaitBound
+	}
+	return time.Duration(minutes) * time.Minute
+}
+
 // DefaultTargetWaitBound is how long a gated tool call may wait for a human
 // decision on an unpinned target before it fails with the request left open.
-const DefaultTargetWaitBound = 300 * time.Second
+const DefaultTargetWaitBound = 15 * time.Minute
 
 // TargetScope is what an approval for an asset target is bound to: one task
 // (TaskID) or one conversation (ConversationID), never both. Enabled reports the
@@ -234,6 +262,8 @@ type Interceptor struct {
 	// dial is the base dialer of PinnedDialer: every connection it lets through
 	// is opened here. See SetBaseDialer.
 	dial func(ctx context.Context, network, addr string) (net.Conn, error)
+	// judge is the last judge configuration that could be read. See judgeConfig.
+	judge atomic.Pointer[JudgeConfig]
 	// halted blocks every tool call. See SetHalted.
 	halted atomic.Bool
 }
@@ -495,7 +525,6 @@ const (
 const (
 	defaultJudgeTimeoutSecs      = 15
 	defaultJudgeFailAction       = "ask"
-	defaultJudgeAskTimeoutSecs   = 300
 	defaultJudgeAskTimeoutAction = "deny"
 )
 
@@ -515,29 +544,60 @@ type JudgeConfig struct {
 // judgeConfig reads the judge configuration from settings, applying defaults for
 // missing/invalid keys. Read fresh on each fallback judgement — the LLM call that
 // follows dwarfs a few KV reads, and freshness avoids a cache-invalidation path.
-func (i *Interceptor) judgeConfig() JudgeConfig {
-	c := JudgeConfig{
-		Enabled:           i.db.GetBool(settingJudgeEnabled, false),
-		Mode:              i.getSettingChoice(settingJudgeMode, JudgeModeClosed, JudgeModeClosed, JudgeModeFreeform),
-		ProfileID:         int64(i.getSettingInt(settingJudgeProfileID, 0)),
-		TimeoutSeconds:    i.getSettingInt(settingJudgeTimeoutSecs, defaultJudgeTimeoutSecs),
-		FailAction:        i.getSettingChoice(settingJudgeFailAction, defaultJudgeFailAction, "allow", "ask", "deny"),
-		AskTimeoutSeconds: i.getSettingInt(settingJudgeAskTimeoutSecs, defaultJudgeAskTimeoutSecs),
-		AskTimeoutAction:  i.getSettingChoice(settingJudgeAskTimeoutAction, defaultJudgeAskTimeoutAction, "allow", "deny"),
+//
+// err is a setting that could not be read. The configuration returned with it is the
+// last one that could; ok is false when there is none yet. A setting that cannot be read
+// must never read as "off".
+func (i *Interceptor) judgeConfig() (c JudgeConfig, ok bool, err error) {
+	get := func(key string) string {
+		v, _, e := i.db.GetSetting(key)
+		if e != nil && err == nil {
+			err = e
+		}
+		return strings.TrimSpace(v)
+	}
+	num := func(key string, def int) int {
+		if n, e := strconv.Atoi(get(key)); e == nil {
+			return n
+		}
+		return def
+	}
+	choice := func(key, def string, allowed ...string) string {
+		if v := get(key); slices.Contains(allowed, v) {
+			return v
+		}
+		return def
+	}
+	enabled := get(settingJudgeEnabled)
+	c = JudgeConfig{
+		Enabled:           enabled == "true" || enabled == "1",
+		Mode:              choice(settingJudgeMode, JudgeModeClosed, JudgeModeClosed, JudgeModeFreeform),
+		ProfileID:         int64(num(settingJudgeProfileID, 0)),
+		Prompt:            get(settingJudgePrompt),
+		TimeoutSeconds:    num(settingJudgeTimeoutSecs, defaultJudgeTimeoutSecs),
+		FailAction:        choice(settingJudgeFailAction, defaultJudgeFailAction, "allow", "ask", "deny"),
+		AskTimeoutSeconds: num(settingJudgeAskTimeoutSecs, 0),
+		AskTimeoutAction:  choice(settingJudgeAskTimeoutAction, defaultJudgeAskTimeoutAction, "allow", "deny"),
+	}
+	if err != nil {
+		last := i.judge.Load()
+		if last == nil {
+			return JudgeConfig{}, false, err
+		}
+		return *last, true, err
 	}
 	// Prompt: stored value if non-empty, else the built-in template.
-	if v, ok, _ := i.db.GetSetting(settingJudgePrompt); ok && strings.TrimSpace(v) != "" {
-		c.Prompt = v
-	} else {
+	if c.Prompt == "" {
 		c.Prompt = DefaultJudgePrompt
 	}
 	if c.TimeoutSeconds <= 0 {
 		c.TimeoutSeconds = defaultJudgeTimeoutSecs
 	}
 	if c.AskTimeoutSeconds <= 0 {
-		c.AskTimeoutSeconds = defaultJudgeAskTimeoutSecs
+		c.AskTimeoutSeconds = int(i.ApprovalWait() / time.Second)
 	}
-	return c
+	i.judge.Store(&c)
+	return c, true, nil
 }
 
 func (i *Interceptor) getSettingInt(key string, def int) int {
@@ -552,23 +612,12 @@ func (i *Interceptor) getSettingInt(key string, def int) int {
 	return n
 }
 
-func (i *Interceptor) getSettingChoice(key, def string, allowed ...string) string {
-	v, ok, err := i.db.GetSetting(key)
-	if err != nil || !ok {
-		return def
-	}
-	v = strings.TrimSpace(v)
-	for _, a := range allowed {
-		if v == a {
-			return v
-		}
-	}
-	return def
-}
-
 // GetJudgeConfig returns the resolved judge configuration for the API/UI. Prompt
 // is the effective prompt (built-in template when unset), so the UI can prefill.
-func (i *Interceptor) GetJudgeConfig() JudgeConfig { return i.judgeConfig() }
+func (i *Interceptor) GetJudgeConfig() (JudgeConfig, error) {
+	c, _, err := i.judgeConfig()
+	return c, err
+}
 
 // SetJudgeConfig persists the judge configuration. An empty Prompt clears the
 // override (the built-in template is used again).
@@ -604,6 +653,8 @@ func (i *Interceptor) SetJudgeConfig(c JudgeConfig) error {
 	if err := i.db.SetSetting(settingJudgeAskTimeoutAction, c.AskTimeoutAction); err != nil {
 		return err
 	}
+	// What was just stored is what an unreadable database is judged by.
+	_, _, _ = i.judgeConfig()
 	return nil
 }
 
@@ -616,7 +667,14 @@ func (i *Interceptor) SetJudgeConfig(c JudgeConfig) error {
 // Ask verdicts carry the human-approval timeout so the existing HandleAsk
 // consumes them unchanged.
 func (i *Interceptor) Judge(ctx context.Context, tool string, arguments json.RawMessage) (Decision, bool) {
-	cfg := i.judgeConfig()
+	cfg, known, err := i.judgeConfig()
+	if err != nil && (!known || cfg.Enabled) {
+		// The judge is on, or may be: an unread setting is not a verdict. The request
+		// goes to a human, and is blocked when not even that can be recorded.
+		return Decision{Action: "ask", ModelFallback: true, TimeoutEnabled: true,
+			TimeoutSeconds: int(DefaultTargetWaitBound / time.Second), TimeoutAction: "deny",
+			Message: JudgeReason("ask", "the reviewer settings could not be read, manual confirmation required")}, true
+	}
 	i.mu.RLock()
 	rv, cp := i.reviewer, i.completer
 	i.mu.RUnlock()
@@ -929,6 +987,8 @@ func (i *Interceptor) HandleAsk(ctx context.Context, convID int64, dec Decision,
 		taskEmit(activity)
 	}
 
+	// The wait is not charged to the agent's run.
+	defer runclock.Pause(ctx)()
 	if !dec.TimeoutEnabled {
 		// No timeout: wait indefinitely until user decides or worker stops.
 		select {
@@ -941,11 +1001,11 @@ func (i *Interceptor) HandleAsk(ctx context.Context, convID int64, dec Decision,
 		}
 	}
 
-	secs := dec.TimeoutSeconds
-	if secs <= 0 {
-		secs = 60
+	wait := time.Duration(dec.TimeoutSeconds) * time.Second
+	if wait <= 0 {
+		wait = i.ApprovalWait()
 	}
-	timer := time.NewTimer(time.Duration(secs) * time.Second)
+	timer := time.NewTimer(wait)
 	defer timer.Stop()
 	select {
 	case allowed := <-ch:

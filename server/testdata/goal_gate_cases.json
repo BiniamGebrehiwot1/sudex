@@ -1,0 +1,20 @@
+[
+  {"name": "URL target", "scoped": false, "ok": true, "goal": "Audit https://example.com/app for injection issues in every module and record one finding per issue with evidence."},
+  {"name": "bare domain", "scoped": false, "ok": true, "goal": "Probe the API at target.example.org for unauthenticated data exposure, record one proof, then stop and summarise."},
+  {"name": "IPv4", "scoped": false, "ok": true, "goal": "Map every listening service on 10.0.0.5 before any test, then check each of them for default credentials."},
+  {"name": "localhost with port", "scoped": false, "ok": true, "goal": "Verify that the health endpoints of localhost:3000 respond identically before and after the config reload."},
+  {"name": "path", "scoped": false, "ok": true, "goal": "Review the module at /app/data/core for hard-coded secrets and report each hit with the line it was found on."},
+  {"name": "target-less marker", "scoped": false, "ok": true, "goal": "[targetless] analyse nothing"},
+  {"name": "target-less marker with a scope", "scoped": true, "ok": true, "goal": "[targetless] x"},
+  {"name": "long without a target", "scoped": false, "ok": false, "reason": "target", "goal": "Do a thorough security review of everything and report anything interesting that comes up during the exploration."},
+  {"name": "too short", "scoped": false, "ok": false, "reason": "short", "goal": "audit https://example.com"},
+  {"name": "79 characters", "scoped": false, "ok": false, "reason": "short", "goal": "Audit https://example.com/app for injection issues in every module of the site."},
+  {"name": "80 characters", "scoped": false, "ok": true, "goal": "Audit https://example.com/app for injection issues in every module of this site."},
+  {"name": "counts characters, not bytes", "scoped": false, "ok": false, "reason": "short", "goal": "检查 https://example.com 的所有登录接口是否存在越权访问问题并记录证据"},
+  {"name": "surrounding space does not count", "scoped": false, "ok": false, "reason": "short", "goal": "   audit https://example.com                                                                  "},
+  {"name": "empty", "scoped": false, "ok": false, "reason": "short", "goal": ""},
+  {"name": "with a scope a short goal is enough", "scoped": true, "ok": true, "goal": "Gain admin panel access"},
+  {"name": "with a scope, 19 characters", "scoped": true, "ok": false, "reason": "short", "goal": "find security flaws"},
+  {"name": "with a scope, 20 characters", "scoped": true, "ok": true, "goal": "find security flaws!"},
+  {"name": "with a scope, empty", "scoped": true, "ok": false, "reason": "short", "goal": "  "}
+]

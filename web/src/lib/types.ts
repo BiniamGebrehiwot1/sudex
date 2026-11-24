@@ -1137,6 +1137,7 @@ export interface Settings {
   notify_assets_max_shown?: number; // asset names listed per finding, 0-50, default 3
   // Target noise profile; the stored setting wins over SUDEX_NOISE_PROFILE. Applies to the next request.
   noise_profile?: NoiseProfileName;
+  approval_wait_minutes?: number; // how long a call waits for a human decision
 }
 
 export type NoiseProfileName = "off" | "quiet" | "balanced" | "aggressive";
@@ -1164,6 +1165,7 @@ export interface NotificationFilter {
   asset_ids?: number[]; // empty = no limit; non-empty requires overlap with the vulnerability's anchored assets
   vulnclass_include?: string[]; // empty = accept all; non-empty requires the vulnerability type to match any keyword (case-insensitive substring)
   vulnclass_exclude?: string[]; // matching any keyword excludes (exclusion wins over inclusion)
+  on_approval?: boolean; // whether to also receive approval requests (realtime only)
   on_status_change?: boolean; // whether to also receive vulnerability status change events
 }
 
@@ -1543,7 +1545,7 @@ export interface AssetInterceptRule {
 }
 
 export interface InterceptPending {
-  decision_source?: "rule" | "model" | "unknown" | "";
+  decision_source?: "rule" | "model" | "target" | "unknown" | "";
   // Actor that settled the request, exactly as stored: "" while pending and on
   // rows decided before the column existed (shown as "Legacy").
   decided_by?: "human" | "rule" | "model" | "system" | "";

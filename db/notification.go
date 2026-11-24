@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"strconv"
 	"strings"
 	"time"
 
@@ -282,6 +283,52 @@ func (d *DB) AddNotificationEvent(ctx context.Context, kind string, findingID in
 	return id, err
 }
 
+// recordApprovalEvent queues a push for an approval request that was just opened, when
+// some channel asked for them. Best effort: the request is in the console either way.
+func (d *DB) recordApprovalEvent(id int64, taskID, convID, agent, tool string, targets []InterceptTarget) {
+	snap := notify.Snapshot{Kind: notify.EventApprovalRequested, ApprovalID: id, Severity: notify.SeverityApproval}
+	origin := "conversation #" + convID
+	if taskID != "" {
+		origin = "task #" + taskID
+		snap.TaskID, _ = strconv.ParseInt(taskID, 10, 64)
+	}
+	who := strings.TrimSpace(agent)
+	if who == "" {
+		who = "an agent"
+	}
+	snap.Name = fmt.Sprintf("%s of %s wants to use %s", who, origin, tool)
+	snap.Summary = "Open the approval to see the call and decide."
+	if len(targets) > 0 {
+		t := targets[0]
+		host := t.Host
+		if t.Port > 0 {
+			host = fmt.Sprintf("%s port %d", host, t.Port)
+		}
+		snap.Name = fmt.Sprintf("%s of %s wants to contact %s", who, origin, host)
+		snap.Summary = "Outside the authorised scope."
+		if len(t.ResolvedIPs) > 0 {
+			snap.Summary += " It resolves to " + strings.Join(t.ResolvedIPs, ", ") + "."
+		}
+	}
+	raw, err := json.Marshal(snap)
+	if err == nil {
+		_, err = d.Exec(`INSERT INTO notification_events(kind,finding_id,snapshot) SELECT $1,0,$2
+WHERE EXISTS(SELECT 1 FROM notification_channels WHERE enabled AND filter->>'on_approval'='true')`, snap.Kind, string(raw))
+	}
+	if err != nil {
+		log.Printf("[notify] approval #%d is not pushed: %v", id, err)
+	}
+}
+
+// SkipDeliveries closes deliveries that are no longer worth sending.
+func (d *DB) SkipDeliveries(ctx context.Context, ids []int64, reason string) error {
+	if len(ids) == 0 {
+		return nil
+	}
+	_, err := d.ExecContext(ctx, `UPDATE notification_deliveries SET state='skipped', last_error=$2 WHERE id = ANY($1)`, ids, reason)
+	return err
+}
+
 // FanOutPendingEvents expands not-yet-dispatched finding events into delivery jobs
 // for the currently enabled channels, returning the number of events processed and
 // deliveries created in this round.
@@ -354,6 +401,10 @@ WHERE NOT fanned_out ORDER BY id FOR UPDATE SKIP LOCKED LIMIT $1`, limit)
 	for i, snap := range parsedSnaps {
 		for _, ch := range channels {
 			if !notify.Match(notify.ParseFilter(ch.Filter), snap) {
+				continue
+			}
+			// An approval request in a digest would arrive after the call gave up.
+			if snap.Kind == notify.EventApprovalRequested && ch.Mode == NotifyModeDigest {
 				continue
 			}
 			toInsert = append(toInsert, pending{eventID: events[i].ID, channelID: ch.ID})

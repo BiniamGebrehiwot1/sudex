@@ -578,6 +578,7 @@ func (w *Worker) execute(ctx context.Context, name string, taskID int64, as *db.
 	overview := renderWorkerGraphOverview(tsx.graphOverviewData(), workerEnv)
 	staticPart, dynamicTail := workerSystemParts(w.proxyAddr, w.proxyCACert, w.workDir, runDir)
 	dynamicTail += frameLessonsBlock(w.lessonsBlock)
+	dynamicTail += scopeBlock(as, taskID)
 	if w.wantConstraints() {
 		dynamicTail += constraintBlock(ts) // inject the operation constraints (if any) into the system prompt; the worker strictly obeys them during execution
 	}
@@ -652,7 +653,7 @@ func (w *Worker) execute(ctx context.Context, name string, taskID int64, as *db.
 		// 0 = unlimited. When a task-level deadline exists, clamp to min(own budget, time
 		// until the deadline) so this run naturally enters wrap-up when the task hits its
 		// deadline (see taskclock.go).
-		MaxDuration: maxDur,
+		MaxDuration: maxDur, HardDeadline: taskDeadline(tc),
 		// Hitting the budget (turns OR duration) → the SDK runs a wrap-up round (with
 		// Bash hidden) to write back what's identified, avoiding unfinished tails.
 		// When clamped (by the task deadline), use PromptByReason: timeout = task

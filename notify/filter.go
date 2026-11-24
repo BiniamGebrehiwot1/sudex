@@ -30,6 +30,9 @@ type Filter struct {
 	// OnStatusChange decides whether the channel receives vulnerability
 	// status-change events (only meaningful in realtime mode).
 	OnStatusChange bool `json:"on_status_change"`
+	// OnApproval decides whether the channel receives approval requests (realtime
+	// channels only). Of the other conditions only TaskIDs applies to them.
+	OnApproval bool `json:"on_approval"`
 }
 
 // ParseFilter parses a channel's filter configuration.
@@ -89,6 +92,9 @@ func (f Filter) Validate() error {
 // anomaly is treated as "match". Order of checks: event kind → severity
 // threshold → task/asset scope → vulnerability class keywords.
 func Match(f Filter, s Snapshot) bool {
+	if s.Kind == EventApprovalRequested {
+		return f.OnApproval && (len(f.TaskIDs) == 0 || slices.Contains(f.TaskIDs, s.TaskID))
+	}
 	// Status-change events are only received by channels that explicitly opted
 	// in. Default is off, because the vast majority of users expect "push" to
 	// mean "a new vulnerability was found", not a running log of every status

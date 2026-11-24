@@ -1,4 +1,4 @@
-// Modified for sudex: import paths changed. See norma/README.md.
+// Modified for sudex: import paths changed, pausable run clock. See norma/README.md.
 
 // Package agentcore is the public entry point of the SDK. It aggregates the
 // provider, tools, permission policy, and hooks into a stateful Session whose
@@ -171,6 +171,9 @@ type Options struct {
 	// MaxDuration bounds wall-clock run time, checked at the turn boundary (never
 	// mid-stream), so a run ends cleanly rather than being aborted in flight (0 = off).
 	MaxDuration time.Duration
+	// HardDeadline is an absolute end of MaxDuration that waiting for a human does not
+	// move (a task deadline); zero = none.
+	HardDeadline time.Time
 	// Settlement, when set with a Prompt, runs a bounded wrap-up phase when a budget
 	// (MaxTurns/MaxDuration) is hit — injecting the prompt and hiding DisabledTools —
 	// so a budget-terminated run checkpoints its findings. See harness.Settlement.
@@ -533,6 +536,7 @@ func (s *Session) Prompt(ctx context.Context, input string) iter.Seq2[harness.Ev
 		Temperature:             s.opts.Temperature,
 		MaxTurns:                s.opts.MaxTurns,
 		MaxDuration:             s.opts.MaxDuration,
+		HardDeadline:            s.opts.HardDeadline,
 		Settlement:              s.opts.Settlement,
 		MaxConcurrency:          s.opts.MaxConcurrency,
 		WorkingDir:              s.opts.WorkingDir,

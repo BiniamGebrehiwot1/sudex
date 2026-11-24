@@ -116,6 +116,8 @@ func feishuSeverityTemplate(severity string) string {
 		return "yellow"
 	case "low":
 		return "blue"
+	case SeverityApproval:
+		return "orange"
 	default:
 		return "grey"
 	}

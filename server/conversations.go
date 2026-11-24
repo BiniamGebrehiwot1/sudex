@@ -597,7 +597,7 @@ func (s *Server) runConversationTurn(ctx context.Context, cancel context.CancelC
 	// switch through the API applies from the next turn.
 	gate := c.TargetGate
 	gctx := intercept.WithTargetScope(ctx, intercept.TargetScope{ConversationID: c.ID, Enabled: func() bool { return gate },
-		WaitBound: intercept.DefaultTargetWaitBound, Interceptor: s.m.interceptor})
+		WaitBound: s.m.interceptor.ApprovalWait(), Interceptor: s.m.interceptor})
 	// On a manual stop ctx is cancelled; Chat already emits a clean "stopped by the user"
 	// step, so skip the raw-error entry — only surface genuine failures.
 	if _, err := ca.Chat(gctx, c.AgentKey, sessionID, msg, maxTurns, maxDuration, webSearch, emit); err != nil {

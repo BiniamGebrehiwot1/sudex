@@ -1041,8 +1041,8 @@ func TestSystemResolverAndLimits(t *testing.T) {
 	if resolveTimeout != 3*time.Second || resolveCacheTTL != 10*time.Second || maxUnpinnedTargets != 5 {
 		t.Fatalf("limits: lookup timeout %s, cache %s, %d targets per call; want 3s, 10s and 5", resolveTimeout, resolveCacheTTL, maxUnpinnedTargets)
 	}
-	if DefaultTargetWaitBound != 300*time.Second {
-		t.Fatalf("wait bound = %s, want 300s", DefaultTargetWaitBound)
+	if DefaultTargetWaitBound != 15*time.Minute {
+		t.Fatalf("wait bound = %s, want 15m", DefaultTargetWaitBound)
 	}
 	ic := New(nil)
 	if name := ic.resolve.name(); name != "system" {

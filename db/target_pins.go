@@ -227,6 +227,15 @@ ON CONFLICT (COALESCE(task_id,''), COALESCE(conversation_id,0), target_key)
 DO NOTHING RETURNING id`,
 		ruleID, convID, taskID, r.AgentName, r.ToolName, raw, r.Reason, firstAudit([]*InterceptAudit{r.Audit}), key).Scan(&id)
 	if err == nil {
+		var task string
+		if taskID != nil {
+			task = *taskID
+		}
+		var targets []InterceptTarget
+		if r.Audit != nil {
+			targets = r.Audit.Targets
+		}
+		d.recordApprovalEvent(id, task, strconv.FormatInt(r.Scope.ConversationID, 10), r.AgentName, r.ToolName, targets)
 		return id, true, nil
 	}
 	if !errors.Is(err, sql.ErrNoRows) {

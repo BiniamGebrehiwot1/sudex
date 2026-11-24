@@ -265,6 +265,8 @@ worker remains confined to the intent it claimed.
   nothing. Reports list unproven findings apart. An optional second check (System settings, off by
   default, with a daily limit) has an independent session try to reproduce each serious new finding,
   and likely duplicates are flagged.
+- **Approvals that reach you**: a call waits for your decision (15 minutes by default, not charged to
+  the agent) and tells you by toast, tab title, desktop notification or a notification channel.
 - **Emergency stop**: *Stop everything* in the header pauses every task, ends every chat turn, kills
   the agent processes (when they run under their own user) and blocks new work, across restarts,
   until it is released. Releasing it resumes nothing by itself.

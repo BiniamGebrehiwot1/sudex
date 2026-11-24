@@ -22,6 +22,8 @@ func htmlSeverityColor(severity string) string {
 		return "#d4b106"
 	case "low":
 		return "#1677ff"
+	case SeverityApproval:
+		return "#e8830c"
 	default:
 		return "#8c8c8c"
 	}

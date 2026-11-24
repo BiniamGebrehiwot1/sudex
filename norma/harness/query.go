@@ -1,4 +1,4 @@
-// Modified for sudex: import paths changed. See norma/README.md.
+// Modified for sudex: import paths changed, pausable run clock. See norma/README.md.
 
 package harness
 
@@ -13,6 +13,7 @@ import (
 
 	"sudex/norma/llm"
 	"sudex/norma/permission"
+	"sudex/norma/runclock"
 	"sudex/norma/tool"
 )
 
@@ -38,6 +39,7 @@ type QueryInput struct {
 	// cancelling ctx, which cuts an in-flight stream/tool (0 = off).
 	MaxTurns       int
 	MaxDuration    time.Duration
+	HardDeadline   time.Time // absolute end of MaxDuration that waiting for a human does not move; zero = none
 	MaxConcurrency int
 	// NonStreaming makes each model call a single non-streaming request (via
 	// QueryDeps.CallModelSync / Provider.Complete) instead of a token stream. The
@@ -249,8 +251,8 @@ type loop struct {
 	usage           llm.Usage
 	lastInputTokens int // total token size the previous model response reported (compaction gate)
 	turnCount       int
-	boundaryCount   int       // boundary markers already seen, so Recorder fires once each
-	startTime       time.Time // loop start, for MaxDuration (wall-clock budget)
+	boundaryCount   int             // boundary markers already seen, so Recorder fires once each
+	clock           *runclock.Clock // MaxDuration, paused while a call waits for a human; nil = no budget
 
 	// settlement (wrap-up) phase state, entered when a budget is hit
 	settling     bool
@@ -389,16 +391,17 @@ func (l *loop) run() {
 	}
 	l.turnCount = 1 // the first model call is turn 1
 	l.boundaryCount = countBoundaries(l.messages)
-	l.startTime = time.Now() // wall-clock baseline for MaxDuration
 	// toolCtx carries the MaxDuration deadline so a tool that overruns the wall-clock
 	// budget is interrupted mid-flight (rather than the run only noticing at the next
 	// turn boundary, which a hung tool never reaches). On interrupt the loop enters the
 	// wrap-up phase on the live parent ctx instead of aborting — see the tools branch.
+	// The hooks run on l.ctx, which carries the clock: a call that waits there for an
+	// approval pauses it (runclock.Pause).
 	l.toolCtx = l.ctx
 	if l.in.MaxDuration > 0 {
-		var stopTool context.CancelFunc
-		l.toolCtx, stopTool = context.WithDeadline(l.ctx, l.startTime.Add(l.in.MaxDuration))
-		defer stopTool()
+		var stop func()
+		l.clock, l.ctx, l.toolCtx, stop = runclock.Start(l.ctx, l.in.MaxDuration, l.in.HardDeadline)
+		defer stop()
 	}
 	iterations := 0
 	for {
@@ -575,7 +578,7 @@ func (l *loop) run() {
 		// On hit, optionally run the wrap-up phase before finishing.
 		nextTurn := l.turnCount + 1
 		hitTurns := l.in.MaxTurns > 0 && nextTurn > l.in.MaxTurns
-		hitTime := l.in.MaxDuration > 0 && time.Since(l.startTime) >= l.in.MaxDuration
+		hitTime := l.clock != nil && l.clock.Expired()
 		if hitTurns || hitTime {
 			reason := ReasonMaxTurns
 			if hitTime && !hitTurns {

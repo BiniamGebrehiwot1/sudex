@@ -32,6 +32,8 @@ const (
 const (
 	EventFindingCreated       = "finding_created"
 	EventFindingStatusChanged = "finding_status_changed"
+	// EventApprovalRequested: a tool call waits for a human decision.
+	EventApprovalRequested = "approval_requested"
 )
 
 // InitKind is the fallback value for an empty kind in config.
@@ -53,6 +55,9 @@ func SeverityRank(severity string) int { return severityRank[severity] }
 // SeverityLabel returns the severity name with an emoji, used in message titles
 // and card coloring. Unknown severities are echoed as-is, never invented.
 func SeverityLabel(severity string) string {
+	if severity == SeverityApproval {
+		return "🔔 Approval needed"
+	}
 	switch severity {
 	case "critical":
 		return "🔴 Critical"
@@ -103,3 +108,7 @@ func AtLeast(severity, min string) bool {
 	}
 	return SeverityRank(severity) >= SeverityRank(min)
 }
+
+// SeverityApproval marks the item of an approval request. It is no severity of a
+// finding: it only labels the message, and no severity threshold applies to it.
+const SeverityApproval = "approval"

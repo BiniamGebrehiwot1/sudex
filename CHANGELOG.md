@@ -6,6 +6,11 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Added
 
+- **Simpler task form**: scope and goal come first and the rest is under *More options*. The goal shows what it still needs while typing, offers starting points, and needs no target of its own when the task has a scope (then 20 characters instead of 80). The description is optional. An empty task list shows what to set up first, and the form says when no AI model is set up.
+- **Agents know the scope**: the planner, workers, main agent and goal decomposition are told what is in scope and what is never to be contacted, so that they do not plan work that is only held for approval. Hosts a scope names outright become the first assets of the task.
+- **Approval alerts**: a toast, a count in the tab title and, per browser, desktop notifications for a call that waits; realtime notification channels can receive approval requests (`on_approval`), without the command. A request that is settled before it is sent is skipped.
+- **Allow and add to scope**: approving a host outside the scope can add it to the task's scope in one step.
+- **Approval wait setting** (`approval_wait_minutes`, 1 to 240, default 15): how long a call waits for a decision when no rule sets its own time. A planner round waits at most 5 minutes.
 - **Proof of a finding**: the server derives what supports a finding from what it recorded itself: bound proof traffic, a retest that reproduced it, or evidence that quotes recorded tool output. A finding with none of these is shown as *Unproven*, listed in its own report section, and confirming it has to be insisted on (`accept_unproven`, 409 `unproven` otherwise). `report_finding` tells the agent. Findings recorded before this release count as unproven until traffic is bound or a retest reproduces them.
 - **Second check of new findings (off by default)**: a separate session tries to reproduce each serious new finding, with a benign explanation in mind, and saves `reproduced`, `not_reproduced` or `inconclusive`. `not_reproduced` takes a verified state back. One session at a time, a daily limit, chosen severities, nothing from before it was turned on, not for paused tasks or likely duplicates. `GET`/`PUT /api/second-check`, and a card in System settings.
 - **Duplicate warnings**: a new finding that names the same weakness on the same endpoint as an earlier one is flagged, to the agent and in the console, where it can be marked as a duplicate or the warning dismissed. Different parameters are different findings. Nothing is merged or refused.
@@ -20,6 +25,7 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Security
 
+- **The AI reviewer no longer switches itself off**: when its settings cannot be read, a reviewer that is on, or whose state is unknown, sends the call to a human, and the call is blocked when not even that can be recorded. Before, an unreadable database read as "off" and the call passed.
 - **An agent can no longer prove a claim by quoting itself**: a fact or finding is tied to recorded activity only when it quotes the output of a tool. Before, the call that made the claim, the agent's own text and reasoning, listings of earlier records and platform block messages counted too, so any claim could prove a goal.
 - **Retest verdicts need an observation**: `reproduced`, `fixed` and `not_reproduced` are refused unless their evidence quotes tool output of the same session. Before, a retest could verify a finding, or close it as fixed, on the agent's word. `fixed` no longer marks a finding as verified.
 - **Exports hide credentials**: finding exports replace the values of `Authorization`, `Cookie`, `Set-Cookie`, API-key and token headers, URL userinfo and token query parameters in traffic evidence, including `manifest.json`. `include_secrets=1`, or the checkbox in the dialog, exports them. Stored evidence is unchanged; message bodies are exported as recorded.
@@ -27,6 +33,7 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Fixed
 
+- **Waiting for an approval is not charged to the agent**: the run clock stops while a call waits. Before, a 20-minute worker lost the wait, and a call approved after its time was up was interrupted the moment it started. A task deadline is not moved by the wait.
 - **Reports say what was confirmed**: every finding was counted as confirmed, false positives included. The report now lists findings with their triage status and a breakdown, leaves false positives, duplicates and ignored findings out (their number is stated), sorts `info` findings last instead of among the criticals, and says when it was cut at 1000 findings. A failed read is an error instead of an empty report.
 - **Cancelled custom tools take their children with them**: a Python tool runs in its own process group, which is killed on cancel and timeout (Unix).
 - **Task timeout triggers fire for every task**: `on_task_timeout` used the task id as a watermark, but tasks time out in deadline order. Once a newer task timed out first, an older task that timed out later was never fired for. Fired timeouts are now kept in a persisted set, like met goals; on first start the set is seeded with the tasks already timed out, so nothing replays.
@@ -47,6 +54,7 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Changed
 
+- **A gated call waits 15 minutes instead of 5 for a decision**, see the approval wait setting. A saved reviewer configuration keeps its own time.
 - **The target gate is on for new tasks**: `POST /api/tasks` without `target_gate` now turns it on; pass `false` to opt out. Tasks created by `spawn_task` are gated unless the calling task runs with the gate off, and keep the calling task's allow and block rules. Existing tasks keep their setting. The benchmark runner opts out explicitly.
 - **Agent runtime in the repository**: the norma SDK v0.4.11 is now a copy in `norma/` (Apache-2.0, imported as `sudex/norma`) instead of a downloaded module, so builds no longer fetch it. Updates to it have to be copied in by hand.
 - **Renamed to sudex**: the product, binary, Go module, environment variables (`SUDEX_*`), HTTP headers, cookies, Docker services and database defaults carry the new name. This is a breaking rename: an installation made under the previous name keeps its old names, so its database, `.env` and browser sessions are not picked up automatically. The update check now needs `SUDEX_UPDATE_REPO=<owner>/<repo>` and `docker-compose.ghcr.yml` needs `SUDEX_IMAGE`, since neither has a default any more.

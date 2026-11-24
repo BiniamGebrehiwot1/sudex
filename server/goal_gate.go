@@ -4,16 +4,21 @@ import (
 	"errors"
 	"regexp"
 	"strings"
+	"unicode/utf8"
 )
 
 // Ambiguity gate (ouroboros take, #99): a task goal must name a concrete target
 // and be long enough to carry a testable objective before any token is spent.
+// A task with an authorised scope names its targets there, so its goal only has to say
+// what to achieve. The console checks the same rules while the operator types
+// (web/src/lib/goal.mjs); testdata/goal_gate_cases.json holds both to the same answers.
 // The live failure this guards against: a benchmark task whose goal named no
 // target URL passed creation silently and the planner sent every worker to an
 // unrelated asset. A goal that is deliberately target-less (pure analysis over
 // provided material) can opt out with the literal marker [targetless].
 var (
-	goalMinLen = 80
+	goalMinLen       = 80
+	goalMinLenScoped = 20 // the scope already names the targets
 
 	goalTargetlessRE = regexp.MustCompile(`\[targetless\]`)
 	goalURLRE        = regexp.MustCompile(`(?i)\bhttps?://\S+`)
@@ -24,14 +29,21 @@ var (
 )
 
 // goalGateCheck returns a descriptive error when the goal is too ambiguous to
-// dispatch workers against. Order: explicit opt-out, length floor, target
+// dispatch workers against. scoped: the task has an authorised scope, so the goal needs
+// no target of its own. Order: explicit opt-out, length floor, target
 // presence (URL, domain, IPv4, localhost:port, or absolute path).
-func goalGateCheck(goal string) error {
+func goalGateCheck(goal string, scoped bool) error {
 	g := strings.TrimSpace(goal)
 	if goalTargetlessRE.MatchString(g) {
 		return nil
 	}
-	if len(g) < goalMinLen {
+	if scoped {
+		if utf8.RuneCountInString(g) < goalMinLenScoped {
+			return errors.New("goal is too short (min 20 chars): say what to achieve and what counts as success")
+		}
+		return nil
+	}
+	if utf8.RuneCountInString(g) < goalMinLen {
 		return errors.New("goal is too short to carry a testable objective (min 80 chars): name the target and what counts as success; add the literal marker [targetless] only for genuinely target-less analysis tasks")
 	}
 	if goalURLRE.MatchString(g) || goalDomainRE.MatchString(g) ||

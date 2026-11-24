@@ -312,7 +312,7 @@ func TestEveryAgentKindCarriesTargetScope(t *testing.T) {
 		wait       time.Duration
 		targetOnly bool // the session runs on Task.TargetGuard, not Task.Guard
 	}{
-		{"planner round", f.plannerLoopRound, intercept.DefaultTargetWaitBound, true},
+		{"planner round", f.plannerLoopRound, intercept.PlannerWaitBound, true},
 		{"final planner round", f.finalPlannerRound, 0, true},
 		{"main-agent turn", f.mainAgentTurn, intercept.DefaultTargetWaitBound, true},
 		{"worker intent", f.workerIntent, intercept.DefaultTargetWaitBound, false},

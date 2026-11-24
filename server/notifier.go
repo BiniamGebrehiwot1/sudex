@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log"
 	"strconv"
@@ -238,6 +239,10 @@ func (n *Notifier) stepRealtime(ctx context.Context, ch *db.NotificationChannel,
 	limits := notifyLimits(n.pg)
 	for _, dl := range deliveries {
 		msg, err := n.renderSingle(ctx, dl, baseURL, limits)
+		if errors.Is(err, errApprovalDecided) {
+			_ = n.pg.SkipDeliveries(ctx, []int64{dl.ID}, err.Error())
+			continue
+		}
 		if err != nil {
 			// A render failure is a local data problem; retrying will not help.
 			_ = n.pg.FailDeliveries(ctx, []int64{dl.ID}, err.Error())
@@ -441,6 +446,13 @@ func (n *Notifier) renderSingle(ctx context.Context, dl *db.NotificationDelivery
 	if err != nil {
 		return notify.Message{}, err
 	}
+	if snap.Kind == notify.EventApprovalRequested {
+		// Nobody needs to be told about a request that is settled. One that cannot be
+		// read is sent: a needless message is better than a missing one.
+		if p, err := n.pg.GetInterceptPending(snap.ApprovalID); err == nil && (p == nil || p.Status != "pending") {
+			return notify.Message{}, errApprovalDecided
+		}
+	}
 	item, err := n.itemFor(ctx, snap, baseURL)
 	if err != nil {
 		return notify.Message{}, err
@@ -490,6 +502,8 @@ func (n *Notifier) renderBatch(ctx context.Context, deliveries []*db.Notificatio
 	}, included, nil
 }
 
+var errApprovalDecided = errors.New("the approval was decided before the message was sent")
+
 // itemFor renders an event snapshot into a notification item, also resolving
 // asset names and the detail back-link.
 func (n *Notifier) itemFor(ctx context.Context, snap notify.Snapshot, baseURL string) (notify.Item, error) {
@@ -514,6 +528,9 @@ func (n *Notifier) itemFor(ctx context.Context, snap notify.Snapshot, baseURL st
 		// The detail page route is in web/src/app/(main)/function/findings/detail/page.tsx;
 		// it reads the finding id from the `id` query parameter.
 		item.DetailURL = fmt.Sprintf("%s/function/findings/detail?id=%d", baseURL, snap.FindingID)
+		if snap.Kind == notify.EventApprovalRequested {
+			item.DetailURL = baseURL + "/system/intercept/approvals"
+		}
 	}
 	return item, nil
 }

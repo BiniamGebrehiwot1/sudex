@@ -126,6 +126,7 @@ export default function NotifyPage() {
       taskIDsText: (f.task_ids ?? []).join(","),
       assetIDsText: (f.asset_ids ?? []).join(","),
       onStatusChange: f.on_status_change ?? false,
+      onApproval: f.on_approval ?? false,
     });
     setOpen(true);
   }
@@ -183,6 +184,7 @@ export default function NotifyPage() {
       task_ids: parseIDs(form.taskIDsText),
       asset_ids: parseIDs(form.assetIDsText),
       on_status_change: form.onStatusChange,
+      on_approval: form.onApproval,
     };
   }
 
@@ -639,6 +641,14 @@ export default function NotifyPage() {
                       onChange={(e) => setF({ assetIDsText: e.target.value })}
                     />
                     <p className="text-muted-foreground text-xs">{t("Empty task/asset = no restriction; when filled, the finding must intersect them.")}</p>
+                  </div>
+                  <div className="flex items-center gap-2 text-sm">
+                    <Switch
+                      checked={form.onApproval}
+                      onCheckedChange={(v) => setF({ onApproval: v })}
+                      aria-label={t("Include approval requests")}
+                    />
+                    {t("Also push when a call waits for approval (realtime mode only; the command is not included)")}
                   </div>
                   <div className="flex items-center gap-2 text-sm">
                     <Switch

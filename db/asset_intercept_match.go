@@ -265,3 +265,22 @@ func (s *AssetStore) CheckAssetsIntercept(taskID int64, ids []int64) ([]AssetInt
 	}
 	return hits, nil
 }
+
+// ScopeLine renders the rule as an operator would write the target on one line, "" when
+// it names nothing.
+func (r AssetInterceptRule) ScopeLine() string {
+	p := strings.Join(strings.Fields(r.Pattern), " ")
+	switch {
+	case p == "":
+		return ""
+	case r.Kind == "fuzzy_domain" && strings.HasPrefix(p, "."):
+		return "*" + p
+	case r.Kind == "fuzzy_domain" && !strings.HasPrefix(p, "*"):
+		return p + " and the hosts below it"
+	case r.Kind == "fuzzy_ip":
+		return "addresses containing " + p
+	case r.Kind == "fuzzy_url":
+		return "URLs containing " + p
+	}
+	return p
+}

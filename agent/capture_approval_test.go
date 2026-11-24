@@ -39,7 +39,7 @@ func TestCaptureApprovalLifecycle(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	priorConfig := ic.GetJudgeConfig()
+	priorConfig, _ := ic.GetJudgeConfig()
 	t.Cleanup(func() { _ = ic.SetEnabledTools(priorTools); _ = ic.SetJudgeConfig(priorConfig) })
 	if err := ic.SetEnabledTools([]string{"ApprovalAuditProbe"}); err != nil {
 		t.Fatal(err)

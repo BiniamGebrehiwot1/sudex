@@ -1140,3 +1140,99 @@ func TestNotifyLimitValue(t *testing.T) {
 		}
 	}
 }
+
+// Approval requests reach the channels that asked for them, without the command, and
+// not once they are settled.
+func TestNotifyApprovalRequests(t *testing.T) {
+	f := newNotifyFixture(t)
+	open := func(audit *db.InterceptAudit, tool, command string) int64 {
+		t.Helper()
+		raw, _ := json.Marshal(map[string]string{"command": command})
+		id, err := f.pg.CreateInterceptPending(0, 0, "987654321", "worker-1", tool, raw, "needs a look: "+command, audit)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _, _ = f.pg.Exec(`DELETE FROM intercept_pending WHERE id=$1`, id) })
+		return id
+	}
+	hook, quiet := newFakeWebhook(t), newFakeWebhook(t)
+	asked := f.createChannel(t, map[string]any{"name": "approvals", "kind": notify.KindDingTalk, "config": map[string]any{"webhook": hook.URL},
+		// Neither condition is about approvals.
+		"filter": map[string]any{"on_approval": true, "min_severity": "critical", "vulnclass_include": []string{"nothing"}}})
+	other := f.createChannel(t, map[string]any{"name": "findings only", "kind": notify.KindDingTalk, "config": map[string]any{"webhook": quiet.URL}})
+	digest := f.createChannel(t, map[string]any{"name": "digest", "kind": notify.KindDingTalk, "mode": "digest", "config": map[string]any{"webhook": quiet.URL},
+		"filter": map[string]any{"on_approval": true}})
+	elsewhere := f.createChannel(t, map[string]any{"name": "other task", "kind": notify.KindDingTalk, "config": map[string]any{"webhook": quiet.URL},
+		"filter": map[string]any{"on_approval": true, "task_ids": []int64{5}}})
+
+	open(nil, "Bash", "mysql -pSECRET")
+	f.deliver(t, asked, "https://sudex.example")
+	if hook.count() != 1 {
+		t.Fatalf("%d messages, want one", hook.count())
+	}
+	raw, _ := json.Marshal(hook.last(t))
+	text := string(raw)
+	for _, want := range []string{"Approval needed", "worker-1", "987654321", "Bash", "https://sudex.example/system/intercept/approvals"} {
+		if !strings.Contains(text, want) {
+			t.Errorf("missing %q in %s", want, text)
+		}
+	}
+	if strings.Contains(text, "SECRET") || strings.Contains(text, "needs a look") {
+		t.Fatalf("the message carries the call: %s", text)
+	}
+
+	settled := open(nil, "Bash", "id")
+	if _, err := f.pg.ResolveIntercept(settled, "denied", "deny", "x", "human"); err != nil {
+		t.Fatal(err)
+	}
+	f.deliver(t, asked, "")
+	if hook.count() != 1 {
+		t.Fatal("a settled request was pushed")
+	}
+	var state string
+	if err := f.pg.QueryRow(`SELECT state FROM notification_deliveries WHERE channel_id=$1 ORDER BY id DESC LIMIT 1`, asked).Scan(&state); err != nil || state != "skipped" {
+		t.Fatalf("state=%s err=%v", state, err)
+	}
+	for _, ch := range []int64{other, digest, elsewhere} {
+		var n int
+		if err := f.pg.QueryRow(`SELECT count(*) FROM notification_deliveries d JOIN notification_events e ON e.id=d.event_id WHERE d.channel_id=$1 AND e.kind=$2`,
+			ch, notify.EventApprovalRequested).Scan(&n); err != nil || n != 0 {
+			t.Fatalf("channel %d: %d deliveries, %v", ch, n, err)
+		}
+	}
+}
+
+// A request to contact a host names the host and its addresses, once per open request.
+func TestNotifyTargetRequests(t *testing.T) {
+	f := newNotifyFixture(t)
+	hook := newFakeWebhook(t)
+	ch := f.createChannel(t, map[string]any{"name": "approvals", "kind": notify.KindDingTalk, "config": map[string]any{"webhook": hook.URL}, "filter": map[string]any{"on_approval": true}})
+	task, err := f.pg.CreateTaskWithOptions("notify target", "goal", db.TaskCreateOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		_, _ = f.pg.Exec(`DELETE FROM intercept_pending WHERE task_id=$1`, fmt.Sprint(task.ID))
+		_ = f.pg.DeleteTask(task.ID)
+	})
+	for range 2 {
+		if _, _, err := f.pg.FindOrCreateTargetRequest(db.TargetRequest{Scope: db.TargetScopeRef{TaskID: task.ID}, Host: "cdn.example.net", Port: 443, AgentName: "worker-2", ToolName: "Bash",
+			ToolInput: []byte(`{"command":"curl -H 'Authorization: SECRET' https://cdn.example.net"}`), Reason: "r",
+			Audit: &db.InterceptAudit{Targets: []db.InterceptTarget{{Host: "cdn.example.net", Port: 443, ResolvedIPs: []string{"203.0.113.8"}}}}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	f.deliver(t, ch, "")
+	if hook.count() != 1 {
+		t.Fatalf("%d messages, want one for one open request", hook.count())
+	}
+	raw, _ := json.Marshal(hook.last(t))
+	for _, want := range []string{"worker-2", "cdn.example.net port 443", "203.0.113.8", "Outside the authorised scope"} {
+		if !strings.Contains(string(raw), want) {
+			t.Errorf("missing %q in %s", want, raw)
+		}
+	}
+	if strings.Contains(string(raw), "SECRET") {
+		t.Fatalf("the message carries the call: %s", raw)
+	}
+}
