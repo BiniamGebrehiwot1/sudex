@@ -260,9 +260,10 @@ func TestSeededExemptionIsVoidOnPrivateAddress(t *testing.T) {
 	}
 }
 
-// Task allow rules play no role in the gate: they neither satisfy it nor
-// restrict it. Block rules, global and of the task, always win.
-func TestAllowRuleDoesNotSatisfyGate(t *testing.T) {
+// Task allow rules are the authorised scope: a target inside needs no approval, and
+// one outside is asked about, not blocked. Block rules, global and of the task,
+// always win.
+func TestAllowRuleSatisfiesGateAndBlockRuleWins(t *testing.T) {
 	d := targetTestDB(t)
 	ic, res := pgGate(t, d)
 	scope := taskScope(t, d, ic, time.Minute)
@@ -276,14 +277,17 @@ func TestAllowRuleDoesNotSatisfyGate(t *testing.T) {
 		}
 	}
 
-	// An allow rule on the host does not replace the approval.
 	rule("allow", "exact_domain", "app.example.com")
-	reqs, out := ic.CheckTargets(context.Background(), scope, "WebFetch", fetchInput("https://app.example.com/"))
-	if out.Code != "" || len(reqs) != 1 || reqs[0].Reason != "no_pin" {
-		t.Fatalf("allow rule on the host: requests=%+v result=%+v, want a request", reqs, out)
+	mustPass(t, "host in scope", ic, scope, "https://app.example.com/")
+	// It is the task's rule: another task has to ask.
+	if reqs, out := ic.CheckTargets(context.Background(), taskScope(t, d, ic, time.Minute), "WebFetch", fetchInput("https://app.example.com/")); out.Code != "" || len(reqs) != 1 {
+		t.Fatalf("allow rule of another task: requests=%+v result=%+v, want a request", reqs, out)
 	}
-	// A pinned host outside the allow list still passes: the whitelist is not
-	// applied at dispatch.
+	reqs, out := ic.CheckTargets(context.Background(), scope, "WebFetch", fetchInput("https://other.example.com/"))
+	if out.Code != "" || len(reqs) != 1 || reqs[0].Reason != "no_pin" {
+		t.Fatalf("host outside the scope: requests=%+v result=%+v, want a request", reqs, out)
+	}
+	// A pinned host outside the scope passes: a human approved it.
 	pinURL(t, d, ic, scope, "https://other.example.com/")
 	mustPass(t, "pinned host outside the allow list", ic, scope, "https://other.example.com/")
 
@@ -471,5 +475,47 @@ func TestTargetBlockIsLoggedForConversation(t *testing.T) {
 	if row.Status != "denied" || row.ConversationID == nil || *row.ConversationID != conv.ID || row.TaskID != nil ||
 		row.Audit.Targets[0].Outcome != "resolve_failed" || row.Audit.InputDigest == "" {
 		t.Fatalf("row = %+v audit=%+v", row.InterceptApprovalRow, row.Audit)
+	}
+}
+
+// A retest conversation works under the rules of the task whose finding it retests;
+// any other conversation has no scope of its own.
+func TestRetestConversationUsesTaskScope(t *testing.T) {
+	d := targetTestDB(t)
+	ic, res := pgGate(t, d)
+	res.set("app.example.com", "203.0.113.7")
+	res.set("blocked.example.com", "203.0.113.8")
+	task := taskScope(t, d, ic, time.Minute).dbRef(t).TaskID
+	for _, r := range [][3]string{{"allow", "fuzzy_domain", "example.com"}, {"block", "exact_domain", "blocked.example.com"}} {
+		if _, err := d.Assets().CreateTaskInterceptRule(task, r[0], r[1], r[2], "", true); err != nil {
+			t.Fatal(err)
+		}
+	}
+	finding, err := d.AddFinding(task, 0, "retest-scope", "retest scope", "high", "summary", "proof", "worker", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	retest, conv, _, err := d.CreateFindingRetest(context.Background(), finding, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	plain, err := d.CreateConversationGated("auto", "plain", nil, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		_ = d.FinishFindingRetest(retest.ID, "stopped", "")
+		_ = d.DeleteConversation(conv.ID)
+		_ = d.DeleteConversation(plain.ID)
+	})
+	on := func() bool { return true }
+	retestScope := TargetScope{ConversationID: conv.ID, Enabled: on, WaitBound: time.Minute, Interceptor: ic}
+	mustPass(t, "retest in scope", ic, retestScope, "https://app.example.com/")
+	if _, out := ic.CheckTargets(context.Background(), retestScope, "WebFetch", fetchInput("https://blocked.example.com/")); out.Code != TargetRuleBlocked {
+		t.Fatalf("task block rule in a retest: %+v", out)
+	}
+	plainScope := TargetScope{ConversationID: plain.ID, Enabled: on, WaitBound: time.Minute, Interceptor: ic}
+	if reqs, out := ic.CheckTargets(context.Background(), plainScope, "WebFetch", fetchInput("https://app.example.com/")); out.Code != "" || len(reqs) != 1 {
+		t.Fatalf("plain conversation: requests=%+v result=%+v, want a request", reqs, out)
 	}
 }

@@ -40,6 +40,59 @@ export interface Task {
   archive_blocked_by_task_id?: string; // live direct dependent that must be archived first
   company_ids?: number[]; // associated company scopes; current company assets join the task at creation
   coverage_enabled?: boolean; // asset coverage feature switch (fixed at creation, on by default); false = do not compute/show coverage
+  target_gate?: boolean; // out-of-scope targets need approval; editable while the task runs
+}
+
+// A host a human approved for one task or conversation, with the addresses it had then.
+export interface TargetPin {
+  id: number;
+  host: string;
+  port: number; // 0 = every port
+  version: number;
+  pinned_ips: string[] | null;
+  status: "active" | "superseded" | "revoked";
+  decided_by: string;
+  name_only_effective: boolean;
+  created_at: string;
+  revoked_at?: string;
+}
+
+export interface TargetExemption {
+  host: string;
+  port: number;
+  note?: string;
+}
+
+export interface TargetExemptions {
+  exemptions: TargetExemption[];
+  derived: TargetExemption[]; // the platform's own services, computed from the configuration
+}
+
+// One target of an approval request: what was asked for and where it led.
+export interface InterceptTarget {
+  host: string;
+  port: number;
+  kind?: string;
+  resolved_ips: string[] | null;
+  pin_version?: number;
+  pinned_ips?: string[];
+  reason?: string;
+  outcome: string;
+  name_only_effective?: boolean;
+  exempt_void?: boolean;
+  redirect_from?: string;
+}
+
+export interface EmergencyStop {
+  active: boolean;
+  reason?: string;
+  by?: string;
+  at?: string;
+  tasks_paused: number;
+  chats_stopped: number;
+  triggers_dropped: number;
+  processes_killed: number;
+  problems?: string[];
 }
 
 export interface TaskCategory {
@@ -1691,6 +1744,7 @@ export interface InterceptAudit {
   output?: string;
   output_truncated?: boolean;
   execution_ended_at?: string;
+  targets?: InterceptTarget[];
 }
 export interface InterceptDetail extends InterceptApprovalRow {
   audit: InterceptAudit | null;

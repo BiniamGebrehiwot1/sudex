@@ -116,6 +116,7 @@ type Server struct {
 	// cleared alongside chatBusy under chatMu. Aborting a run does NOT touch the P3
 	// trigger queue — the drain goroutine simply proceeds to the next queued fire.
 	chatCancel map[string]context.CancelCauseFunc
+	stop       emergencyStop
 
 	// triggerQ buffers P3 trigger fires PER AGENT. A per-agent "pump" launches runs up
 	// to a concurrency limit derived from the agent's policy: serial → limit 1 (+ optional
@@ -319,6 +320,7 @@ func New(ctx context.Context, m *Manager, skillDir string, dataDir string, keyDi
 	// Fill the tool cache for any enabled MCP that has none yet (notably the
 	// seeded browser MCP on first run). Async so it never blocks startup.
 	go s.discoverEmptyMCPsOnStartup()
+	s.loadEmergencyStop()
 	s.restoreTaskRuntimes()
 	go s.reconcileConcurrency()
 	s.startTaskArchiveWorker()
@@ -349,6 +351,7 @@ func (s *Server) restoreTaskRuntimes() {
 		if lifecycle.Paused {
 			s.engine.Pause(t.ID, agent.AbortPausedOnReload)
 		}
+		s.holdRestoredTask(t)
 		// Task-level timeout: start a deadline coordinator for every non-terminal task with a timeout, independent of the planner/worker
 		// loop — inactive tasks also get wrapped up on time after a restart (an already-passed deadline runs the wrap-up sequence immediately).
 		if !isTerminalStatus(lifecycle.Status) {
@@ -1076,6 +1079,9 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/intercept/task/{taskID}", s.interceptListTaskItems)
 	mux.HandleFunc("GET /api/intercept/tool-config", s.interceptGetToolConfig)
 	mux.HandleFunc("PUT /api/intercept/tool-config", s.interceptSetToolConfig)
+	mux.HandleFunc("GET /api/emergency-stop", s.getEmergencyStop)
+	mux.HandleFunc("POST /api/emergency-stop", s.postEmergencyStop)
+	mux.HandleFunc("POST /api/emergency-stop/release", s.releaseEmergencyStop)
 	mux.HandleFunc("GET /api/target-gate/exemptions", s.targetGateGetExemptions)
 	mux.HandleFunc("PUT /api/target-gate/exemptions", s.targetGateSetExemptions)
 	mux.HandleFunc("GET /api/target-gate/exemptions/history", s.targetGateExemptionHistory)
@@ -1763,7 +1769,7 @@ type createTaskReq struct {
 	LLMRotate            *bool    `json:"llm_rotate"`                  // distribute worker intents across the ordered profiles
 	PlanHeartbeatSeconds int      `json:"plan_heartbeat_seconds"`      // planner heartbeat interval (seconds); 0/omitted = default 600 (10min); floor = default = 600, lower values are raised to 600
 	PlanQuietMode        *bool    `json:"plan_quiet_mode,omitempty"`   // planner quiet-mode switch (#86); omitted = default on; false = edge rounds always plan
-	TargetGate           *bool    `json:"target_gate,omitempty"`       // approval gate for asset targets, opt-in; omitted/null = off
+	TargetGate           *bool    `json:"target_gate,omitempty"`       // approval gate for asset targets; omitted/null = on, false must be explicit
 	SeedFirstIntent      *bool    `json:"seed_first_intent,omitempty"` // issue one seed intent at creation (content = description + goal) so a worker can start right away without waiting for the first planner round; omitted/null = default off, the standard plan-then-execute flow. Pass true explicitly to enable (for CTF tasks often solved in one work, this skips the pre-start planner round).
 	CoverageEnabled      *bool    `json:"coverage_enabled,omitempty"`  // asset coverage feature; omitted/null = default on (true). false = disables coverage calculation/display/auto-accumulated scope + hides add_task_scope/list_untested_assets. company links are unaffected.
 	// InterceptRules: task-level asset interception/allow rules (entered at creation, stored in task_intercept_rules, never the global table).
@@ -1784,6 +1790,9 @@ func (s *Server) createTask(w http.ResponseWriter, r *http.Request) {
 	var req createTaskReq
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		writeErr(w, 400, "bad json: "+err.Error())
+		return
+	}
+	if s.refuseWhenHalted(w) {
 		return
 	}
 	if strings.TrimSpace(req.Description) == "" {
@@ -1832,6 +1841,10 @@ func (s *Server) createTask(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		writeErr(w, 400, "invalid task-level intercept rules: "+err.Error())
 		return
+	}
+	if req.TargetGate == nil {
+		on := true
+		req.TargetGate = &on
 	}
 	t, err := s.m.CreateTaskWithOptions(req.Description, req.Goal, db.TaskCreateOptions{
 		Name: strings.TrimSpace(req.Name), CategoryID: req.CategoryID,
@@ -2455,6 +2468,7 @@ func (s *Server) getFinding(w http.ResponseWriter, r *http.Request) {
 //	format  = md-single (one combined .md) | md-zip (one .md per vulnerability, zipped)
 //	          | csv | json
 //	ids     = comma-separated finding ids (required when scope=selected)
+//	include_secrets = 1 exports evidence headers and URLs unredacted (default: redacted)
 //	Filter params severity/status/report_state/vulnclass/task_id/q/sort match the list endpoint (used when scope=filtered).
 func (s *Server) findingsExport(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
@@ -2506,6 +2520,11 @@ func (s *Server) findingsExport(w http.ResponseWriter, r *http.Request) {
 		evidenceError(w, err)
 		return
 	}
+	note := ""
+	if !exportIncludesSecrets(q) {
+		redactFindingsForExport(fs)
+		note = exportRedactionNote
+	}
 	now := time.Now()
 	stamp := now.Format("20060102-150405")
 	setDownload := func(contentType, filename string) {
@@ -2517,9 +2536,12 @@ func (s *Server) findingsExport(w http.ResponseWriter, r *http.Request) {
 	case "md-single":
 		setDownload("text/markdown; charset=utf-8", "findings-"+stamp+".md")
 		_, _ = w.Write([]byte(report.FindingsMarkdown(fs, now)))
+		if note != "" {
+			_, _ = fmt.Fprintf(w, "\n> %s\n", note)
+		}
 	case "md-zip":
 		path := filepath.Join(stage, "findings.zip")
-		if err := buildFindingsEvidenceZip(path, fs, stage, now); err != nil {
+		if err := buildFindingsEvidenceZip(path, fs, stage, note, now); err != nil {
 			writeErr(w, 500, err.Error())
 			return
 		}
@@ -4352,6 +4374,11 @@ func (s *Server) chat(w http.ResponseWriter, r *http.Request) {
 	// turn busy before its first activity/file write, including rule-mode turns.
 	// If deletion wins the race, the second barrier check rejects this request.
 	s.chatMu.Lock()
+	if s.halted() { // read under chatMu: the stop cancels what is registered there
+		s.chatMu.Unlock()
+		writeErr(w, http.StatusLocked, emergencyStopMessage)
+		return
+	}
 	if s.engine.IsDeleting(t.ID) {
 		s.chatMu.Unlock()
 		writeErr(w, 409, "task is being deleted; cannot send a new message")
@@ -4507,9 +4534,12 @@ func (s *Server) fallbackChat(t *Task, msg string) string {
 		}
 		fnd, _ := t.Store.ListByKind(db.KindFinding, 1000)
 		fr, _ := t.Store.Frontier(1000)
-		return fmt.Sprintf("(rule mode, no LLM configured) Current situation: assets %d, open intents %d, confirmed findings %d.\nAvailable commands: \"intent ...\" injects an intent, \"hint ...\" leaves the planner a hint.", assets, len(fr), len(fnd))
+		return fmt.Sprintf("(rule mode, no LLM configured) Current situation: assets %d, open intents %d, findings %d.\nAvailable commands: \"intent ...\" injects an intent, \"hint ...\" leaves the planner a hint.", assets, len(fr), len(fnd))
 	}
 }
+
+// reportMaxFindings bounds one report; a task beyond it gets an "incomplete" note.
+const reportMaxFindings = 1000
 
 func (s *Server) getReport(w http.ResponseWriter, r *http.Request) {
 	t := s.m.ResolveTask(r.URL.Query().Get("task"))
@@ -4517,15 +4547,26 @@ func (s *Server) getReport(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 404, "no active task")
 		return
 	}
-	findings, _ := t.Store.ListByKind(db.KindFinding, 1000) // pure vulnerabilities (facts are a separate KindFact and never enter the report)
-	counts := map[string]int{}
-	for _, ty := range []string{"root_domain", "ip", "subdomain", "app", "service", "endpoint"} {
-		ns, _ := s.m.Assets().QueryByType(ty, 100000, 0)
-		if len(ns) > 0 {
-			counts[ty] = len(ns)
-		}
+	// Pure vulnerabilities (facts are a separate KindFact and never enter the report).
+	findings, err := t.Store.ListByKind(db.KindFinding, reportMaxFindings+1)
+	if err != nil {
+		log.Printf("[report] task=%s findings: %v", t.ID, err)
+		writeErr(w, 500, "report unavailable: the findings could not be read, retry")
+		return
+	}
+	truncated := len(findings) > reportMaxFindings
+	if truncated {
+		findings = findings[:reportMaxFindings]
 	}
 	taskID, _ := strconv.ParseInt(t.ID, 10, 64)
+	// Only this task's assets: the asset library is shared by every task, so a
+	// library-wide count would put other engagements into this client's report.
+	counts, err := s.m.Assets().CountsByTypeForTask(taskID)
+	if err != nil {
+		log.Printf("[report] task=%s asset counts: %v", t.ID, err)
+		writeErr(w, 500, "report unavailable: the asset counts could not be read, retry")
+		return
+	}
 	var ledger *db.CoverageLedger
 	if t.CoverageEnabled {
 		ledger, _ = s.m.Assets().CoverageLedger(taskID)
@@ -4543,7 +4584,6 @@ func (s *Server) getReport(w http.ResponseWriter, r *http.Request) {
 	// "not assessed" — a database error must never become a claim about the finding.
 	quality := map[int64]db.FindingQuality{} // pg-less deployments have no standalone rows at all
 	if s.m.pg != nil {
-		var err error
 		if quality, err = s.m.pg.FindingQualityByNodeID(taskID); err != nil {
 			log.Printf("[report] task=%s finding quality: %v", t.ID, err)
 			writeErr(w, 500, "report unavailable: the finding quality lookup failed, retry")
@@ -4552,7 +4592,7 @@ func (s *Server) getReport(w http.ResponseWriter, r *http.Request) {
 	}
 	md := report.Markdown(report.Input{
 		Title: t.Description, Goal: t.Goal, GeneratedAt: time.Now(),
-		AssetCounts: counts, Findings: findings, Coverage: ledger,
+		AssetCounts: counts, Findings: findings, Truncated: truncated, Coverage: ledger,
 		Quality: quality,
 	})
 	w.Header().Set("Content-Type", "text/markdown; charset=utf-8")

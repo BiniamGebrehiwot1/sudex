@@ -538,11 +538,11 @@ export default function DashboardPage() {
           </CardContent>
         </Card>
 
-        {/* Confirmed findings */}
+        {/* Findings, in any triage status */}
         <Card className="gap-1">
           <CardHeader className="pb-0">
             <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
-              <BugIcon className="size-3" /> {t("Confirmed findings")}
+              <BugIcon className="size-3" /> {t("Findings")}
             </div>
             <div className="text-3xl font-light tabular-nums">{findings.length}</div>
           </CardHeader>

@@ -46,6 +46,7 @@ import {
 import { toast } from "sonner";
 
 import { AssetInterceptRulesEditor } from "@/components/asset-intercept-rules-editor";
+import { ScopeField } from "@/components/scope-field";
 import { StatusBadge } from "@/components/status-badge";
 import { TablePagination } from "@/components/table-pagination";
 import { TaskLLMProfileChain } from "@/components/task-llm-profile-chain";
@@ -122,6 +123,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import { intlLocale, t } from "@/i18n";
 import { setVisibleInterval } from "@/lib/polling";
 import { api } from "@/lib/api";
+import { parseScope, splitScope } from "@/lib/scope.mjs";
 import { getLocalStorageValue, setLocalStorageValue } from "@/lib/local-storage.client";
 import { type SortDirection, useStoredSortPreference } from "@/lib/sort-preference";
 import type {
@@ -3182,6 +3184,8 @@ function CreateTaskSheet({
   const [heartbeatMin, setHeartbeatMin] = React.useState("10"); // planner heartbeat (minutes); default 10, minimum 10 (matching the backend)
   const [seedFirstIntent, setSeedFirstIntent] = React.useState(false); // dispatch a seed intent at creation so the worker starts without waiting for the first planner round; off by default, standard plan-then-execute
   const [coverageEnabled, setCoverageEnabled] = React.useState(true); // asset coverage feature; on by default. Off = no coverage computed/displayed, no scope accumulation, scope-related tools hidden (company links unaffected)
+  const [scopeText, setScopeText] = React.useState(""); // authorised scope, one target per line; becomes allow rules
+  const [targetGate, setTargetGate] = React.useState(true); // ask before contacting anything outside the scope
   const [interceptRules, setInterceptRules] = React.useState<AssetInterceptRuleInput[]>([]); // task-level asset intercept rules (this task only, never entering the global table)
   const [credentials, setCredentials] = React.useState<TaskCredentialInput[]>([]); // test accounts declared at creation (#3); an empty password = the agent registers that account and records it
   // Method 1, file upload: files are staged under drafts/<draftId>/uploads/ before the task is created, and their absolute paths are appended to the description.
@@ -3230,6 +3234,11 @@ function CreateTaskSheet({
       toast.error(t("Please fill in the description and goal"));
       return;
     }
+    const scope = parseScope(scopeText);
+    if (scope.invalid.length > 0) {
+      toast.error(t("Not a valid target: {lines}", { lines: scope.invalid.slice(0, 3).join(", ") }));
+      return;
+    }
     if (sourceTaskIDs.length > MAX_SOURCE_TASKS) {
       toast.error(t("Link up to {count} source tasks", { count: MAX_SOURCE_TASKS }));
       return;
@@ -3251,7 +3260,8 @@ function CreateTaskSheet({
         seedFirstIntent,
         planHeartbeatSeconds: heartbeatSec,
         coverageEnabled,
-        interceptRules: interceptRules
+        targetGate,
+        interceptRules: [...scope.rules, ...interceptRules]
           .map((r) => ({ ...r, pattern: r.pattern.trim() }))
           .filter((r) => r.pattern !== ""),
         credentials: credentials
@@ -3272,6 +3282,8 @@ function CreateTaskSheet({
       setHeartbeatMin("10");
       setSeedFirstIntent(false);
       setCoverageEnabled(true);
+      setScopeText("");
+      setTargetGate(true);
       setInterceptRules([]);
       setCredentials([]);
       setUploadCount(0);
@@ -3310,14 +3322,16 @@ function CreateTaskSheet({
               description={description}
               goal={goal}
               categoryID={categoryID}
-              interceptRules={interceptRules}
+              interceptRules={[...parseScope(scopeText).rules, ...interceptRules]}
               selectedTemplateID={selectedTemplateID}
               onSelectedTemplateIDChange={setSelectedTemplateID}
               onApply={(template) => {
                 setDescription(template.description);
                 setGoal(template.goal);
                 setCategoryID(template.category_id ?? undefined);
-                setInterceptRules(template.intercept_rules ?? []);
+                const split = splitScope(template.intercept_rules ?? []);
+                setScopeText(split.text);
+                setInterceptRules(split.rest);
                 setUploadCount(0);
               }}
               portalContainer={sheetContentRef}
@@ -3389,6 +3403,7 @@ function CreateTaskSheet({
                 onChange={(e) => setGoal(e.target.value)}
               />
             </div>
+            <ScopeField text={scopeText} onTextChange={setScopeText} gate={targetGate} onGateChange={setTargetGate} />
             <Field>
               <FieldLabel htmlFor="source-tasks">{t("Linked tasks")}</FieldLabel>
               <SourceTaskPicker
@@ -3419,11 +3434,11 @@ function CreateTaskSheet({
               </FieldDescription>
             </Field>
             <Field>
-              <FieldLabel htmlFor="task-intercept-rules">{t("Task-level asset intercept / allow rules (optional)")}</FieldLabel>
+              <FieldLabel htmlFor="task-intercept-rules">{t("More block / allow rules (optional)")}</FieldLabel>
               <AssetInterceptRulesEditor value={interceptRules} onChange={setInterceptRules} />
               <FieldDescription>
                 {t(
-                  "Applies to this task only and is not written to global rules. Evaluation order: \"Block\" rules (including global ones) match first, and a hit forbids testing; with no hit and \"Allow\" rules configured for this task, an asset must match an allow rule to be permitted, otherwise testing is likewise forbidden; with no allow rules configured, no whitelist is active.",
+                  "For this task only. A block rule always wins, the scope included. Allow rules add to the authorised scope: domain (exact), domain (fuzzy, whole labels), IP and CIDR let calls pass without asking; the URL and fuzzy IP kinds only decide which assets may be recorded.",
                 )}
               </FieldDescription>
             </Field>

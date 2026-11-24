@@ -15,16 +15,18 @@ import (
 	"sudex/report"
 )
 
-func writeFindingsEvidenceZip(out io.Writer, findings []*db.DBFinding, stage string, now time.Time) error {
+// writeFindingsEvidenceZip packs the findings and their evidence. note, when set,
+// is shipped as README.txt after the findings.
+func writeFindingsEvidenceZip(out io.Writer, findings []*db.DBFinding, stage, note string, now time.Time) error {
 	zw := zip.NewWriter(out)
-	if err := writeFindingsZipEntries(zw, findings, stage, now); err != nil {
+	if err := writeFindingsZipEntries(zw, findings, stage, note, now); err != nil {
 		zw.Close()
 		return err
 	}
 	return zw.Close()
 }
 
-func writeFindingsZipEntries(zw *zip.Writer, findings []*db.DBFinding, stage string, now time.Time) error {
+func writeFindingsZipEntries(zw *zip.Writer, findings []*db.DBFinding, stage, note string, now time.Time) error {
 	store := evidence.New(nil, nil, stage) // private export copy; not subject to GC
 	used := map[string]int{}
 	for _, f := range findings {
@@ -86,15 +88,24 @@ func writeFindingsZipEntries(zw *zip.Writer, findings []*db.DBFinding, stage str
 			}
 		}
 	}
+	if note != "" {
+		w, err := zw.Create("README.txt")
+		if err != nil {
+			return err
+		}
+		if _, err = io.WriteString(w, note+"\n"); err != nil {
+			return err
+		}
+	}
 	return nil
 }
 
-func buildFindingsEvidenceZip(path string, findings []*db.DBFinding, stage string, now time.Time) error {
+func buildFindingsEvidenceZip(path string, findings []*db.DBFinding, stage, note string, now time.Time) error {
 	f, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
 	if err != nil {
 		return err
 	}
-	writeErr := writeFindingsEvidenceZip(f, findings, stage, now)
+	writeErr := writeFindingsEvidenceZip(f, findings, stage, note, now)
 	syncErr := f.Sync()
 	closeErr := f.Close()
 	if err := errors.Join(writeErr, syncErr, closeErr); err != nil {

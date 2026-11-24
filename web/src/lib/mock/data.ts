@@ -54,6 +54,7 @@ export const ACTIVE_TASK = "t-acme-web";
 export const tasks: Task[] = [
   {
     id: "t-acme-web",
+    target_gate: true,
     name: "Acme external web & admin",
     category_id: 1,
     category_name: "External assessment",
@@ -3495,6 +3496,20 @@ export const interceptPending: InterceptPending[] = [
 
 export const interceptHistory: InterceptApprovalRow[] = [
   {
+    id: 104,
+    task_id: "t-acme-web",
+    agent_name: "work#3",
+    tool_name: "Bash",
+    tool_input: { command: "curl -sI https://static.partner.example/app.js" },
+    status: "pending",
+    reason:
+      "Target static.partner.example:443 is not approved for task #1. It resolves to 198.51.100.24 (resolver: system). Approving pins these addresses for task #1 until revoked.",
+    created_at: T("2026-11-14T04:05:00Z"),
+    conv_title: "",
+    conv_agent_key: "",
+    rule_name: "",
+  },
+  {
     id: 90,
     rule_id: 1,
     task_id: "t-acme-web",
@@ -3572,6 +3587,19 @@ interceptHistory.unshift({
 });
 
 export const interceptDetails: Record<number, InterceptAudit> = {
+  104: {
+    correlation: "exact",
+    input_digest: "e7f892cee7f892cee7f892cee7f892cee7f892cee7f892cee7f892cee7f892ce",
+    user_message: "",
+    context: [],
+    captured_at: T("2026-11-14T04:05:00Z"),
+    initial_action: "ask",
+    initial_reason: "Target static.partner.example:443 is not approved for task #1.",
+    execution_status: "not_started",
+    targets: [
+      { host: "static.partner.example", port: 443, kind: "domain", resolved_ips: ["198.51.100.24"], reason: "no_pin", outcome: "requested" },
+    ],
+  },
   94: {
     run_id: "demo-run-report",
     tool_use_id: "call-write-report",

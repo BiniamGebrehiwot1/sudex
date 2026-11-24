@@ -58,12 +58,12 @@ const TABS = [
   { value: "graph", label: t("Exploration graph") },
   { value: "broadcast", label: t("Broadcast") },
   { value: "findings", label: t("Findings") },
+  { value: "report", label: t("Report") },
   { value: "retests", label: t("Retests") },
   { value: "assets", label: t("Test assets") },
   { value: "credentials", label: t("Credentials") },
   { value: "coverage", label: t("Asset coverage") },
   { value: "intercept", label: t("Interception approval") },
-  { value: "report", label: t("Report") },
 ];
 
 function taskProfileIDs(task: Task): string[] {

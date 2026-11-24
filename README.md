@@ -252,9 +252,17 @@ worker remains confined to the intent it claimed.
   wrapper programs and command/parameter substitutions do not match; flags are ignored by
   construction (`["git","push"]` covers `git push --force`, but `git -C /repo push` matches
   nothing). Each approval records who decided: `human`, `rule`, `model` or `system`.
-- **Scope and target gate**: scope rows define the coverage denominator; assets outside the
-  declared scope are not explored. The target gate (off by default, API-only) can refuse
-  destinations that were not approved.
+- **Authorised scope and target gate (on by default)**: a task carries the hosts, subdomains,
+  addresses and ranges it may test. A call that names a target inside the scope runs; a call that
+  names any other is held for approval, showing the host and its addresses, and without an answer
+  it stays blocked. A name in scope that resolves to a private address asks too. Block rules always
+  win. The gate reads the targets a call declares; a target that a script computes at run time is
+  not seen, so keep an egress firewall around the server for hard enforcement. Conversations are
+  ungated unless created with `target_gate`. Coverage rows are separate: they define what test
+  coverage is measured against and limit nothing.
+- **Emergency stop**: *Stop everything* in the header pauses every task, ends every chat turn, kills
+  the agent processes (when they run under their own user) and blocks new work, across restarts,
+  until it is released. Releasing it resumes nothing by itself.
 - **Budgets**: `SUDEX_TASK_BUDGET_TOKENS` / `SUDEX_TASK_BUDGET_TURNS` cap a whole task (planner and
   workers); `SUDEX_INTENT_BUDGET_TOKENS` / `SUDEX_INTENT_BUDGET_TURNS` cap one worker run. Near the
   limit the task enters a forced wrap-up; a worker is not started when the remaining budget cannot

@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 
 import Link from "next/link";
 
+import { EmergencyStopButton } from "@/components/emergency-stop";
 import { SidebarTrigger } from "@/components/ui/sidebar";
 import { Wordmark } from "@/components/wordmark";
 import { useCurrentUser } from "@/hooks/use-current-user";
@@ -54,6 +55,7 @@ export function AppHeader() {
             {t("Version · {version}", { version })}
           </span>
         )}
+        <EmergencyStopButton />
         <LayoutControls />
         <ThemeSwitcher />
         <div className="px-2">

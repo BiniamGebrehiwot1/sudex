@@ -22,6 +22,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"sudex/config"
@@ -233,7 +234,16 @@ type Interceptor struct {
 	// dial is the base dialer of PinnedDialer: every connection it lets through
 	// is opened here. See SetBaseDialer.
 	dial func(ctx context.Context, network, addr string) (net.Conn, error)
+	// halted blocks every tool call. See SetHalted.
+	halted atomic.Bool
 }
+
+// SetHalted switches the emergency stop: while on, every guarded tool call is
+// blocked, whatever the rules and approvals say.
+func (i *Interceptor) SetHalted(on bool) { i.halted.Store(on) }
+
+// Halted reports whether the emergency stop is on.
+func (i *Interceptor) Halted() bool { return i.halted.Load() }
 
 // SetUpstreamProxyCheck installs the function that reports whether an upstream
 // egress proxy is configured. Behind one the proxy chooses the address it

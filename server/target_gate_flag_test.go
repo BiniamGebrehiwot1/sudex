@@ -156,8 +156,9 @@ func TestTargetGateLiveSwitch(t *testing.T) {
 
 const gateTestGoal = "Probe the lab target at http://127.0.0.1:9/v1 for unauthenticated data exposure; record one record as evidence and stop."
 
-// The flag is set on the existing create path. Omitted means off, and a task
-// loaded from the database keeps what was stored.
+// The flag is set on the existing create path. Omitted means on: the gate is only
+// off when the request says so. A task loaded from the
+// database keeps what was stored.
 func TestCreateTaskAcceptsTargetGate(t *testing.T) {
 	g := newGateServer(t)
 	for _, tc := range []struct {
@@ -166,7 +167,8 @@ func TestCreateTaskAcceptsTargetGate(t *testing.T) {
 	}{
 		{`,"target_gate":true`, true},
 		{`,"target_gate":false`, false},
-		{``, false},
+		{`,"target_gate":null`, true},
+		{``, true},
 	} {
 		code, body := g.do(t, "POST", "/api/tasks", `{"description":"gate create","goal":"`+gateTestGoal+`"`+tc.field+`}`)
 		id, _ := body["id"].(string)
@@ -227,10 +229,9 @@ func (g *gateServer) checkSpawnedChild(t *testing.T, childID string, gate bool, 
 	}
 }
 
-// A task spawned through spawn_task takes the target gate of the calling scope
-// (D23) and, from a gated task, that task's block rules (D24). It never takes
-// pins or allow rules, and parent_ref plays no part. A gate-off caller and a
-// call with no scope create the child as before: gate off, no rules.
+// A task spawned through spawn_task is gated unless the calling task runs with the
+// gate off, and keeps the calling task's rules: its scope is never wider than the
+// caller's. It never takes pins, and parent_ref plays no part.
 func TestSpawnedTaskInheritsGateFromCaller(t *testing.T) {
 	g := newGateServer(t)
 	on := true
@@ -258,7 +259,10 @@ func TestSpawnedTaskInheritsGateFromCaller(t *testing.T) {
 	scoped := func(s intercept.TargetScope) context.Context {
 		return intercept.WithTargetScope(context.Background(), s)
 	}
-	blockOnly := []string{
+	openChat := gatedChat
+	openChat.Enabled = func() bool { return false }
+	inherited := []string{
+		`allow exact_domain allowed.example.com enabled=true ""`,
 		`block exact_domain blocked.example.com enabled=true "out of scope"`,
 		`block cidr 198.51.100.0/24 enabled=false ""`,
 	}
@@ -270,12 +274,13 @@ func TestSpawnedTaskInheritsGateFromCaller(t *testing.T) {
 		gate      bool
 		rules     []string
 	}{
-		{"gated task", scoped(gated.targetScope(intercept.DefaultTargetWaitBound)), "", true, blockOnly},
-		{"gated task, parent_ref names a gate-off task", scoped(gated.targetScope(0)), open.ID, true, blockOnly},
+		{"gated task", scoped(gated.targetScope(intercept.DefaultTargetWaitBound)), "", true, inherited},
+		{"gated task, parent_ref names a gate-off task", scoped(gated.targetScope(0)), open.ID, true, inherited},
 		{"gated conversation", scoped(gatedChat), "", true, nil},
-		{"gate-off task", scoped(open.targetScope(0)), "", false, nil},
-		{"gate-off task, parent_ref names a gated task", scoped(open.targetScope(0)), gated.ID, false, nil},
-		{"no scope, parent_ref names a gated task", context.Background(), gated.ID, false, nil},
+		{"gate-off conversation", scoped(openChat), "", true, nil},
+		{"gate-off task", scoped(open.targetScope(0)), "", false, inherited},
+		{"gate-off task, parent_ref names a gated task", scoped(open.targetScope(0)), gated.ID, false, inherited},
+		{"no scope, parent_ref names a gate-off task", context.Background(), open.ID, true, nil},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			args := map[string]any{"description": "spawned child", "goal": gateTestGoal}
@@ -337,9 +342,8 @@ func (p *toolCallProvider) Complete(ctx context.Context, req llm.CompletionReque
 }
 
 // spawn_task called by the model of an auto conversation, through the real
-// harness, tool binding and tool context: the child takes the conversation's
-// flag. The unit test above builds the caller's context by hand; this one shows
-// the conversation's scope reaches the tool.
+// harness, tool binding and tool context: the child is gated whatever the
+// conversation's flag. The unit test above builds the caller's context by hand.
 func TestSpawnTaskSeesCallerScopeThroughHarness(t *testing.T) {
 	g := newGateServer(t)
 	for _, gate := range []bool{true, false} {
@@ -367,7 +371,7 @@ func TestSpawnTaskSeesCallerScopeThroughHarness(t *testing.T) {
 				t.Fatal("the model's spawn_task call created no task")
 			}
 			g.cleanupTask(t, childID)
-			g.checkSpawnedChild(t, childID, gate, nil)
+			g.checkSpawnedChild(t, childID, true, nil)
 		})
 	}
 }

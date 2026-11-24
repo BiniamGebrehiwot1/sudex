@@ -12,16 +12,20 @@ import type {
   Activity,
   ArchiveBatchItem,
   Asset,
+  AssetInterceptRule,
   BatchControlItem,
   Company,
   CompanyScopeRule,
   Conversation,
+  EmergencyStop,
   EvidenceBodyPreview,
   FindingRetest,
   FindingTraffic,
   FindingTrafficBinding,
   IntentAsset,
   ScopeRow,
+  TargetExemption,
+  TargetPin,
   Task,
   TaskArchive,
   TaskAssetMutation,
@@ -40,6 +44,50 @@ const delay = (ms = 120) => new Promise((r) => setTimeout(r, ms));
 // Requests mutate a runtime copy, never the exported fixtures. This keeps module
 // initialization deterministic for tests/HMR while preserving state across mock calls.
 const mockInterceptHistory = structuredClone(D.interceptHistory);
+const mockTaskRules = new Map<string, AssetInterceptRule[]>([
+  [
+    D.ACTIVE_TASK,
+    (
+      [
+        ["allow", "fuzzy_domain", ".acme.com"],
+        ["allow", "exact_domain", "acme.com"],
+        ["allow", "cidr", "203.0.113.0/24"],
+        ["block", "exact_domain", "billing.acme.com"],
+      ] as const
+    ).map(([action, kind, pattern], i) => ({
+      id: i + 1,
+      enabled: true,
+      action,
+      kind,
+      pattern,
+      note: "",
+      builtin: false,
+      created_at: "2026-11-14T03:00:00Z",
+      updated_at: "2026-11-14T03:00:00Z",
+    })),
+  ],
+]);
+const mockTargetPins: TargetPin[] = [
+  {
+    id: 1,
+    host: "cdn.acme.com",
+    port: 443,
+    version: 1,
+    pinned_ips: ["203.0.113.80"],
+    status: "active",
+    decided_by: "sudex",
+    name_only_effective: false,
+    created_at: "2026-11-14T03:10:00Z",
+  },
+];
+let mockTargetExemptions: TargetExemption[] = [{ host: "pypi.org", port: 443, note: "package index" }];
+let mockEmergencyStop: EmergencyStop = {
+  active: false,
+  tasks_paused: 0,
+  chats_stopped: 0,
+  triggers_dropped: 0,
+  processes_killed: 0,
+};
 const mockInterceptPending = structuredClone(D.interceptPending);
 const mockInterceptDetails = structuredClone(D.interceptDetails);
 const mockTasks = structuredClone(D.tasks);
@@ -1360,6 +1408,7 @@ function route(m: string, path: string, seg: string[], q: URLSearchParams, b: Re
     const task = mockTasks.find((item) => item.id === seg[1]);
     if (!task) throw new Error("task not found");
     if (typeof b.name === "string") task.name = b.name.trim();
+    if (typeof b.target_gate === "boolean") task.target_gate = b.target_gate;
     if (typeof b.pinned === "boolean") {
       task.pinned = b.pinned;
       task.pinned_at = b.pinned ? (task.pinned_at ?? new Date().toISOString()) : null;
@@ -1524,6 +1573,50 @@ function route(m: string, path: string, seg: string[], q: URLSearchParams, b: Re
   if (seg[0] === "tasks" && seg[2] === "asset-refs") return D.assetRefsFor(Number(q.get("asset_id") ?? 0));
 
   // ── Task test scope (add/remove/query) ──
+  if (seg[0] === "tasks" && seg[2] === "intercept-rules") {
+    const rules = mockTaskRules.get(seg[1]) ?? [];
+    const id = Number(seg[3]);
+    if (m === "POST" && seg.length === 3) {
+      const now = new Date().toISOString();
+      const rule = { ...(b as unknown as AssetInterceptRule), id: Date.now() + rules.length, builtin: false, created_at: now, updated_at: now };
+      mockTaskRules.set(seg[1], [...rules, rule]);
+      return structuredClone(rule);
+    }
+    if (m === "DELETE") mockTaskRules.set(seg[1], rules.filter((r) => r.id !== id));
+    if (seg[4] === "toggle") for (const r of rules) if (r.id === id) r.enabled = Boolean(b.enabled);
+    return m === "GET" ? { rules: structuredClone(rules) } : { ok: true, deleted: true };
+  }
+  if (seg[0] === "tasks" && seg[2] === "target-pins") {
+    if (seg[4] === "revoke") {
+      const pin = mockTargetPins.find((p) => p.id === Number(seg[3]));
+      if (!pin) throw new Error("pin not found");
+      pin.status = "revoked";
+      return structuredClone(pin);
+    }
+    return { pins: structuredClone(mockTargetPins) };
+  }
+  if (path === "/target-gate/exemptions") {
+    if (m === "PUT") mockTargetExemptions = structuredClone(b.exemptions as TargetExemption[]);
+    return { exemptions: structuredClone(mockTargetExemptions), derived: [{ host: "llm.demo.local", port: 443 }] };
+  }
+  if (path === "/emergency-stop" && m === "POST") {
+    const running = mockTasks.filter((item) => item.status === "running" && !item.paused);
+    for (const item of running) item.paused = true;
+    mockEmergencyStop = {
+      active: true,
+      reason: String(b.reason ?? ""),
+      by: "sudex",
+      at: new Date().toISOString(),
+      tasks_paused: running.length,
+      chats_stopped: 0,
+      triggers_dropped: 0,
+      processes_killed: 0,
+    };
+    return structuredClone(mockEmergencyStop);
+  }
+  if (path === "/emergency-stop/release")
+    mockEmergencyStop = { active: false, tasks_paused: 0, chats_stopped: 0, triggers_dropped: 0, processes_killed: 0 };
+  if (seg[0] === "emergency-stop") return structuredClone(mockEmergencyStop);
   if (seg[0] === "tasks" && seg[2] === "scope" && seg.length === 3 && m === "GET") {
     return { scope: mockTaskScopes.get(seg[1]) ?? [] };
   }

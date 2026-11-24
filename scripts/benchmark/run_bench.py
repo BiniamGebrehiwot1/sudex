@@ -155,6 +155,9 @@ def create_task(api: Api, args, corpus_url: str, gt: dict) -> dict:
         "company_ids": [cid],
         "goal": goal,
         "timeout_seconds": args.task_timeout,
+        # Nobody answers approvals during a run, and the corpus is a local deployment
+        # (see the goal above): the target gate, on by default, is off on purpose.
+        "target_gate": False,
     }
     if getattr(args, "llm_profiles", ""):
         task_body["llm_profile_ids"] = [int(x) for x in args.llm_profiles.split(",") if x.strip()]

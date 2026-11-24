@@ -308,22 +308,22 @@ func (s *Server) toolSpawnTask() actool.CoreTool {
 			if pin != nil {
 				llmIDs = []int64{*pin}
 			}
-			// Target gate: a child spawned from a gated scope is gated too, and keeps
-			// the block rules of the calling task. Read from the caller's scope, never
-			// from parent_ref (optional and written by the model). Pins and allow rules
-			// are never copied. Gate-off caller or no scope: created as before.
-			var gate *bool
-			var blockRules []db.TaskInterceptRuleInput
-			if scope, ok := intercept.TargetScopeFromContext(ctx); ok && scope.Enabled != nil && scope.Enabled() {
-				on := true
-				gate = &on
+			// Target gate: a spawned task is gated, like any new task, unless the calling
+			// task runs with the gate off: that operator decision covers its children. A
+			// child keeps the calling task's rules, so its scope is never wider than the
+			// caller's. Read from the caller's scope, never from parent_ref (optional and
+			// written by the model). Pins are never copied.
+			gate := true
+			var rules []db.TaskInterceptRuleInput
+			if scope, ok := intercept.TargetScopeFromContext(ctx); ok {
 				if callerID, err := strconv.ParseInt(scope.TaskID, 10, 64); err == nil && callerID > 0 {
-					block, _, err := s.m.Assets().TaskInterceptRulesSplit(callerID)
+					gate = scope.Enabled != nil && scope.Enabled()
+					inherited, err := s.m.Assets().ListTaskInterceptRules(callerID)
 					if err != nil {
-						return actool.Errorf("read the block rules of the calling task: " + err.Error()), nil
+						return actool.Errorf("read the rules of the calling task: " + err.Error()), nil
 					}
-					for _, r := range block {
-						blockRules = append(blockRules, db.TaskInterceptRuleInput{Enabled: r.Enabled, Action: r.Action, Kind: r.Kind, Pattern: r.Pattern, Note: r.Note})
+					for _, r := range inherited {
+						rules = append(rules, db.TaskInterceptRuleInput{Enabled: r.Enabled, Action: r.Action, Kind: r.Kind, Pattern: r.Pattern, Note: r.Note})
 					}
 				}
 			}
@@ -332,8 +332,8 @@ func (s *Server) toolSpawnTask() actool.CoreTool {
 				LLMProfileIDs:        llmIDs,
 				TimeoutSeconds:       a.TimeoutSeconds,
 				PlanHeartbeatSeconds: a.PlanHeartbeatSeconds,
-				InterceptRules:       blockRules,
-				TargetGate:           gate,
+				InterceptRules:       rules,
+				TargetGate:           &gate,
 			})
 			if err != nil {
 				return actool.Errorf(err.Error()), nil

@@ -278,6 +278,7 @@ function InterceptCard({
             {inputStr && (
               <p className="font-mono text-muted-foreground truncate">{inputStr}</p>
             )}
+            {pending?.reason && !decided && <p className="break-words">{pending.reason.replace(/^\[model\]\s*/, "")}</p>}
           </div>
         </div>
 

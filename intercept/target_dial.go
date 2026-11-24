@@ -75,9 +75,10 @@ func (i *Interceptor) baseDialer() func(ctx context.Context, network, addr strin
 // address names, with a fresh lookup. URL rules are not matched: they ran on
 // the URL at the hook and on each hop in RedirectCheck.
 //
-// A derived exemption, and a pin that is name-only for this connection, dial
-// the address as received. A stored exemption that holds, and a pin that
-// holds every address of the lookup, dial those addresses and nothing else.
+// A derived exemption, and a pin or scope that is name-only for this connection,
+// dial the address as received. A stored exemption that holds, a pin that holds
+// every address of the lookup, and the authorised scope dial those addresses and
+// nothing else.
 func (i *Interceptor) dialTarget(ctx context.Context, scope TargetScope, toolName, network, addr string) (net.Conn, error) {
 	input, _ := json.Marshal(map[string]string{"dial": addr})
 	ctx = WithCall(ctx, toolName, input)

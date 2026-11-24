@@ -534,6 +534,7 @@ func execPython(ctx context.Context, interp, key, code string, params map[string
 		}
 	}
 	applyExecCredential(c, priv) // after c.Env: it sets the executor's HOME there
+	killGroupOnCancel(c)
 	pj, _ := json.Marshal(params)
 	c.Stdin = bytes.NewReader(pj) // parameter JSON goes via stdin
 	out, err := c.CombinedOutput()

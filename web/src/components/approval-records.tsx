@@ -45,6 +45,7 @@ import type {
   InterceptPending,
   InterceptReviewInput,
   InterceptRisk,
+  InterceptTarget,
 } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { setVisibleInterval } from "@/lib/polling";
@@ -164,6 +165,12 @@ function RiskBadge({ risk }: { risk?: InterceptRisk }) {
   );
 }
 
+// A request of the target gate has no rule; its text always names the target first
+// (intercept.targetReason).
+function isTargetRequest(row: InterceptApprovalRow) {
+  return !row.rule_id && /(^|\s)Target \S+( \(port not declared: every port\))? is (not approved|pinned) for /.test(row.reason ?? "");
+}
+
 function MatchCell({ row, showReason = true }: { row: InterceptApprovalRow; showReason?: boolean }) {
   const reason = row.reason?.replace(/^\[model\]\s*/, "");
   return (
@@ -174,7 +181,9 @@ function MatchCell({ row, showReason = true }: { row: InterceptApprovalRow; show
           {t("Model decision")}
         </Badge>
       ) : (
-        <span className="truncate">{row.rule_name || t("Rule not recorded or deleted")}</span>
+        <span className="truncate">
+          {row.rule_name || (isTargetRequest(row) ? t("Target outside the scope") : t("Rule not recorded or deleted"))}
+        </span>
       )}
       {showReason ? (
         <p className="truncate text-muted-foreground text-xs" title={reason}>
@@ -182,6 +191,44 @@ function MatchCell({ row, showReason = true }: { row: InterceptApprovalRow; show
         </p>
       ) : null}
     </div>
+  );
+}
+
+// TargetList shows where an approval request leads: the host and the addresses it had
+// when it was asked about, which are what an approval pins.
+function TargetList({ targets }: { targets: InterceptTarget[] }) {
+  return (
+    <section className="flex min-w-0 flex-col gap-2" aria-label={t("Targets")}>
+      <h3 className="font-medium text-muted-foreground text-xs">{t("Targets")}</h3>
+      <ul className="flex flex-col gap-1.5">
+        {targets.map((target) => (
+          <li key={`${target.host}:${target.port}`} className="flex flex-col gap-0.5 border bg-background px-3 py-2 text-sm">
+            <span className="break-all font-mono">
+              {target.host}
+              {target.port ? `:${target.port}` : ` (${t("every port")})`}
+            </span>
+            <span className="break-all text-muted-foreground text-xs">
+              {t("Address: {ips}", { ips: (target.resolved_ips ?? []).join(", ") || "—" })}
+            </span>
+            {target.pinned_ips?.length ? (
+              <span className="break-all text-muted-foreground text-xs">
+                {t("Approved before: {ips}", { ips: target.pinned_ips.join(", ") })}
+              </span>
+            ) : null}
+            {target.redirect_from ? (
+              <span className="break-all text-muted-foreground text-xs">
+                {t("Reached by a redirect from {host}", { host: target.redirect_from })}
+              </span>
+            ) : null}
+            {target.name_only_effective ? (
+              <span className="text-muted-foreground text-xs">
+                {t("An egress proxy is in use: approval covers the name, whatever its address.")}
+              </span>
+            ) : null}
+          </li>
+        ))}
+      </ul>
+    </section>
   );
 }
 
@@ -467,6 +514,7 @@ export function ApprovalDetail({
           <p className="whitespace-pre-wrap break-words text-sm leading-7 [overflow-wrap:anywhere]">
             {current.reason?.replace(/^\[model\]\s*/, "") || t("No approval reason recorded")}
           </p>
+          {audit?.targets?.length ? <TargetList targets={audit.targets} /> : null}
           {audit?.decision_reason ? <p className="text-sm">{audit.decision_reason}</p> : null}
           {audit?.effective_action ? (
             <p className="text-sm">{t("Final action: {action}", { action: actionLabels[audit.effective_action] })}</p>
@@ -516,7 +564,8 @@ export function ApprovalDetail({
             ) : null}
           </dl>
           {!readOnly ? <DecisionActions row={current} busy={busy} decide={decide} /> : null}
-          {!readOnly && current.status === "pending" && row.tool_name === "Bash" ? (
+          {/* A command rule cannot stand in for the approval of a target. */}
+          {!readOnly && current.status === "pending" && row.tool_name === "Bash" && !isTargetRequest(current) ? (
             <AlwaysAllowAction id={row.id} prefix={detail?.always_allow_prefix} />
           ) : null}
         </div>

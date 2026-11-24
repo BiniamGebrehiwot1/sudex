@@ -1,5 +1,5 @@
 // Package report renders a deliverable Markdown report from the exploration
-// graph: confirmed findings (with severity/evidence) (docs §15 P5).
+// graph: the findings with their triage status, severity and evidence (docs §15 P5).
 package report
 
 import (
@@ -19,6 +19,7 @@ type Input struct {
 	GeneratedAt time.Time
 	AssetCounts map[string]int
 	Findings    []*db.Node
+	Truncated   bool               // Findings was cut at the query limit; the report must say so
 	Coverage    *db.CoverageLedger // nil when the task's coverage feature is off
 
 	// Quality carries the standalone findings-row data (poe level, verification
@@ -61,7 +62,16 @@ func parseFinding(n *db.Node) findingView {
 	return findingView{VulnClass: p.VulnClass, Name: p.Name, Severity: p.Severity, Summary: p.Summary, PoC: p.Evidence.PoC}
 }
 
-var sevRank = map[string]int{"critical": 0, "high": 1, "medium": 2, "low": 3, "": 4}
+var sevRank = map[string]int{"critical": 0, "high": 1, "medium": 2, "low": 3, "info": 4, "": 4}
+
+// severityRank sorts an unrecognised severity last; a bare map lookup would rank it
+// with the criticals.
+func severityRank(s string) int {
+	if r, ok := sevRank[s]; ok {
+		return r
+	}
+	return len(sevRank)
+}
 
 // Markdown renders the report.
 func Markdown(in Input) string {
@@ -72,13 +82,38 @@ func Markdown(in Input) string {
 
 	// summary
 	fmt.Fprintf(&b, "## Summary\n\n")
-	fmt.Fprintf(&b, "- Confirmed findings: **%d**\n", len(in.Findings))
+	var fs []findingView // written up
+	var listed, excluded []findingState
+	for _, n := range in.Findings {
+		v := parseFinding(n)
+		v.Q = qualityFromRows(n.ID, in.Quality)
+		if st := v.Q.state(); st.excluded() {
+			excluded = append(excluded, st)
+		} else {
+			listed = append(listed, st)
+			fs = append(fs, v)
+		}
+	}
+	fmt.Fprintf(&b, "- Findings: **%d**", len(fs))
+	if len(fs) > 0 {
+		fmt.Fprintf(&b, " (%s)", statusBreakdown(listed))
+	}
+	b.WriteString("\n")
+	if len(excluded) > 0 {
+		fmt.Fprintf(&b, "- Excluded by triage, not listed below: %s\n", statusBreakdown(excluded))
+	}
+	if in.Truncated {
+		fmt.Fprintf(&b, "- **Incomplete**: only the %d most recent findings were read\n", len(in.Findings))
+	}
 	fmt.Fprintf(&b, "- Assets: ")
 	var types []string
 	for t := range in.AssetCounts {
 		types = append(types, t)
 	}
 	sort.Strings(types)
+	if len(types) == 0 {
+		b.WriteString("none recorded")
+	}
 	for i, t := range types {
 		if i > 0 {
 			b.WriteString(", ")
@@ -89,19 +124,14 @@ func Markdown(in Input) string {
 
 	// findings
 	fmt.Fprintf(&b, "## Findings\n\n")
-	if len(in.Findings) == 0 {
-		b.WriteString("_No vulnerabilities confirmed this time._\n\n")
+	if len(fs) == 0 {
+		b.WriteString("_No findings to report._\n\n")
 	} else {
-		fs := make([]findingView, 0, len(in.Findings))
-		for _, n := range in.Findings {
-			v := parseFinding(n)
-			v.Q = qualityFromRows(n.ID, in.Quality)
-			fs = append(fs, v)
-		}
-		sort.SliceStable(fs, func(i, j int) bool { return sevRank[fs[i].Severity] < sevRank[fs[j].Severity] })
+		sort.SliceStable(fs, func(i, j int) bool { return severityRank(fs[i].Severity) < severityRank(fs[j].Severity) })
 		for i, f := range fs {
 			fmt.Fprintf(&b, "### %d. [%s] %s\n\n", i+1, strings.ToUpper(nz(f.Severity, "info")), nz(f.Name, nz(f.VulnClass, "Uncategorized")))
 			fmt.Fprintf(&b, "%s\n\n", nz(f.Summary, ""))
+			fmt.Fprintf(&b, "- **Status**: %s\n", f.Q.state().label())
 			b.WriteString(qualityBullets(f.Q, true)) // honest proof strength, including its gaps
 			if f.PoC != "" {
 				fmt.Fprintf(&b, "**PoC / Evidence:**\n\n```\n%s\n```\n\n", f.PoC)

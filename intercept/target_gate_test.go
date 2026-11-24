@@ -19,6 +19,7 @@ import (
 type fakeStore struct {
 	mu     sync.Mutex
 	rules  []db.AssetInterceptRule
+	allow  []db.AssetInterceptRule
 	pins   []*db.TargetPin
 	exempt []db.TargetExemption
 	fail   map[string]error // by method name
@@ -35,6 +36,10 @@ func (s *fakeStore) read(method string) error {
 
 func (s *fakeStore) BlockRules(db.TargetScopeRef) ([]db.AssetInterceptRule, error) {
 	return s.rules, s.read("BlockRules")
+}
+
+func (s *fakeStore) AllowRules(db.TargetScopeRef) ([]db.AssetInterceptRule, error) {
+	return s.allow, s.read("AllowRules")
 }
 
 func (s *fakeStore) ActivePins(_ db.TargetScopeRef, host string, port int) ([]*db.TargetPin, error) {
@@ -699,7 +704,7 @@ func TestTooManyTargetsBlocked(t *testing.T) {
 
 // What the gate cannot read, it does not allow.
 func TestStoreFailureBlocks(t *testing.T) {
-	for _, method := range []string{"BlockRules", "Exemptions", "ActivePins"} {
+	for _, method := range []string{"BlockRules", "AllowRules", "Exemptions", "ActivePins"} {
 		g := newGate(t)
 		g.res.set("app.example.com", "203.0.113.7")
 		g.store.fail[method] = errors.New("connection refused")

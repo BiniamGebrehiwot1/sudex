@@ -28,6 +28,7 @@ import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select"
 import { Progress } from "@/components/ui/progress";
 import { Switch } from "@/components/ui/switch";
 import { api } from "@/lib/api";
+import { TargetGateCard } from "@/components/target-gate-card";
 import { taskAssetTypeLabel } from "@/lib/task-assets";
 import type {
   AssetInterceptKind,
@@ -715,7 +716,16 @@ export function OverviewTab({ taskId }: { taskId: string }) {
           )}
         </CardContent>
       </Card>
-      <TaskInterceptRulesCard taskId={taskId} />
+      {task && (
+        <TargetGateCard
+          taskId={taskId}
+          gate={task.target_gate ?? false}
+          onGate={(on) => setTask((prev) => (prev ? { ...prev, target_gate: on } : prev))}
+          allRules={(revision, onChanged) => (
+            <TaskInterceptRules taskId={taskId} revision={revision} onChanged={onChanged} />
+          )}
+        />
+      )}
       {coverage && coverage.enabled && (coverage.scope_rows > 0 || (coverage.gaps?.length ?? 0) > 0) && (
         <Card>
           <CardHeader>
@@ -847,9 +857,9 @@ export function OverviewTab({ taskId }: { taskId: string }) {
       <Card>
         <CardHeader>
           <CardTitle className="flex items-center gap-2 text-base">
-            <ShieldCheckIcon className="size-4 text-emerald-600 dark:text-emerald-400" /> {t("Test scope")}
+            <ShieldCheckIcon className="size-4 text-emerald-600 dark:text-emerald-400" /> {t("Coverage list")}
             <span className="text-muted-foreground text-xs font-normal">
-              {t("(coverage scope, not enforced, {count} in total)", { count: scope.length })}
+              {t("(what counts as covered; does not limit the agents, {count} in total)", { count: scope.length })}
             </span>
           </CardTitle>
         </CardHeader>
@@ -926,7 +936,7 @@ export function OverviewTab({ taskId }: { taskId: string }) {
             </div>
           ) : (
             <p className="text-muted-foreground text-sm">
-              {t("No test scope yet; once added it serves as the asset coverage denominator.")}
+              {t("Nothing listed yet; what you add here is what test coverage is measured against.")}
             </p>
           )}
         </CardContent>
@@ -1087,7 +1097,7 @@ export function OverviewTab({ taskId }: { taskId: string }) {
       {/* Stat cards */}
       <div className="grid grid-cols-2 gap-4 lg:grid-cols-3">
         <StatCard label={t("Open intents")} value={open.length} icon={ShieldCheckIcon} sub={t("frontier open")} />
-        <StatCard label={t("Confirmed findings")} value={taskFindings.length} icon={BugIcon} sub={t("this task")} />
+        <StatCard label={t("Findings")} value={taskFindings.length} icon={BugIcon} sub={t("this task")} />
         <StatCard
           label={t("Total intents")}
           value={intents.length}
@@ -1113,9 +1123,18 @@ const TASK_RULE_KIND_LABEL: Record<AssetInterceptKind, string> = Object.fromEntr
   TASK_RULE_KIND_OPTIONS.map((o) => [o.value, o.label]),
 ) as Record<AssetInterceptKind, string>;
 
-// TaskInterceptRulesCard manages "task-level asset intercept / allow rules" on the task detail overview:
+// TaskInterceptRules edits every task-level block / allow rule, of any kind and with notes, inside the scope card:
 // list + add + inline edit + delete + enable toggle. Rules apply to this task only and never enter the global table.
-function TaskInterceptRulesCard({ taskId }: { taskId: string }) {
+// revision reloads the list after the card around it changed a rule; onChanged tells the card about a change here.
+function TaskInterceptRules({
+  taskId,
+  revision,
+  onChanged,
+}: {
+  taskId: string;
+  revision: number;
+  onChanged: () => void;
+}) {
   const [rules, setRules] = React.useState<AssetInterceptRule[]>([]);
   const [busy, setBusy] = React.useState(false);
   const [err, setErr] = React.useState("");
@@ -1138,8 +1157,10 @@ function TaskInterceptRulesCard({ taskId }: { taskId: string }) {
   }, [taskId]);
 
   React.useEffect(() => {
+    // revision is a trigger here, not a value the effect reads.
+    void revision;
     void load();
-  }, [load]);
+  }, [load, revision]);
 
   async function add() {
     if (!newPattern.trim()) return;
@@ -1156,6 +1177,7 @@ function TaskInterceptRulesCard({ taskId }: { taskId: string }) {
       setNewPattern("");
       setNewNote("");
       await load();
+      onChanged();
     } catch (e) {
       setErr((e as Error).message);
     } finally {
@@ -1186,6 +1208,7 @@ function TaskInterceptRulesCard({ taskId }: { taskId: string }) {
       });
       setEditId(null);
       await load();
+      onChanged();
     } catch (e) {
       setErr((e as Error).message);
     } finally {
@@ -1197,6 +1220,7 @@ function TaskInterceptRulesCard({ taskId }: { taskId: string }) {
     setRules((prev) => prev.filter((x) => x.id !== r.id));
     try {
       await api.deleteTaskInterceptRule(taskId, r.id);
+      onChanged();
     } catch {
       await load();
     }
@@ -1206,6 +1230,7 @@ function TaskInterceptRulesCard({ taskId }: { taskId: string }) {
     setRules((prev) => prev.map((x) => (x.id === r.id ? { ...x, enabled: !x.enabled } : x)));
     try {
       await api.toggleTaskInterceptRule(taskId, r.id, !r.enabled);
+      onChanged();
     } catch {
       await load();
     }
@@ -1214,18 +1239,7 @@ function TaskInterceptRulesCard({ taskId }: { taskId: string }) {
   const placeholder = TASK_RULE_KIND_OPTIONS.find((o) => o.value === newKind)?.placeholder ?? "";
 
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle className="flex items-center gap-2 text-base">
-          <ShieldCheckIcon className="size-4 text-sky-600 dark:text-sky-400" /> {t("Task-level asset intercept / allow")}
-          <span className="text-muted-foreground text-xs font-normal">
-            {t("(this task only, never global; block rules evaluate before allow rules, {count} in total)", {
-              count: rules.length,
-            })}
-          </span>
-        </CardTitle>
-      </CardHeader>
-      <CardContent className="flex flex-col gap-3">
+    <div className="flex flex-col gap-3">
         {/* Add form */}
         <div className="flex flex-wrap items-center gap-2">
           <NativeSelect size="sm" value={newAction} onChange={(e) => setNewAction(e.target.value as "block" | "allow")}>
@@ -1365,11 +1379,10 @@ function TaskInterceptRulesCard({ taskId }: { taskId: string }) {
         ) : (
           <p className="text-muted-foreground text-sm">
             {t(
-              'No task-level rules. A "Block" hit forbids testing; "Allow" is a whitelist — once configured, this task only permits assets that match an allow rule (no whitelist when unconfigured).',
+              "No rules yet. A block rule always wins; allow rules are the authorised scope.",
             )}
           </p>
         )}
-      </CardContent>
-    </Card>
+    </div>
   );
 }

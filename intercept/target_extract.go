@@ -55,8 +55,9 @@ func toolSet(names ...string) map[string]bool {
 //
 // WebFetch names its target exactly. The command tools are read with the
 // command-string rules: URLs with a scheme, IP literals, IP:port, host:port and
-// CIDR. A bare host name is not a target there, because a file name such as
-// x.py is a valid host name. Every other tool that is not known to have no
+// CIDR. A bare host name is a target there only as an argument of a known network
+// client (scanCommand), because a file name such as x.py is a valid host name.
+// Every other tool that is not known to have no
 // target has each string of its input read with the same rules. This is what
 // the model declared: a command can hide its target, and the process resolves
 // names on its own. The gate detects a declared target; it does not prevent an
@@ -91,8 +92,10 @@ func extractDeclared(toolName string, input []byte) targetList {
 		}
 	case "Bash", "shell_open", "Monitor":
 		out.scan(declaredFields(input).Command)
+		out.scanCommand(declaredFields(input).Command)
 	case "shell_send":
 		out.scan(declaredFields(input).Text)
+		out.scanCommand(declaredFields(input).Text)
 	default:
 		out.scanStrings(input)
 	}

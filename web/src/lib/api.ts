@@ -55,6 +55,10 @@ import type {
   InterceptApprovalRow,
   InterceptDetail,
   InterceptPending,
+  EmergencyStop,
+  TargetExemption,
+  TargetExemptions,
+  TargetPin,
   InterceptRule,
   JudgeConfig,
   JudgeUsage,
@@ -201,7 +205,8 @@ function mockReport(_task?: string): string {
 
 ## Overview
 - Scope: acme.com (incl. www / admin / api / shop / vpn subdomains)
-- Confirmed findings: 6 (High 3 · Medium 3 · Low 2)
+- Findings: **8** (6 confirmed, 2 not yet confirmed)
+- Excluded by triage, not listed below: 1 false positive
 - Engine mode: exploring
 
 ## Key findings
@@ -312,6 +317,7 @@ export const api = {
     seedFirstIntent?: boolean;
     planHeartbeatSeconds?: number;
     coverageEnabled?: boolean;
+    targetGate: boolean;
     interceptRules?: AssetInterceptRuleInput[];
     credentials?: TaskCredentialInput[];
   }) =>
@@ -327,12 +333,13 @@ export const api = {
       timeout_seconds: input.timeoutSeconds ?? 0,
       seed_first_intent: input.seedFirstIntent ?? false,
       plan_heartbeat_seconds: input.planHeartbeatSeconds ?? 0, // 0 = the backend normalizes to the default 600 (10min)
+      target_gate: input.targetGate,
       coverage_enabled: input.coverageEnabled ?? true, // on by default; false disables the asset coverage feature
       intercept_rules: input.interceptRules ?? [], // task-level asset interception rules
       credentials: input.credentials ?? [], // test accounts declared at creation; an empty password = the agent generates and records it (#3)
     }),
   taskCategories: () => get<{ categories: TaskCategory[] }>("/task-categories").then((r) => arr(r.categories)),
-  updateTask: (id: string, input: { name?: string; pinned?: boolean }) => patch<Task>(`/tasks/${id}`, input),
+  updateTask: (id: string, input: { name?: string; pinned?: boolean; target_gate?: boolean }) => patch<Task>(`/tasks/${id}`, input),
   renameTask: (id: string, name: string) => patch<Task>(`/tasks/${id}`, { name }),
   pinTask: (id: string, pinned: boolean) => patch<Task>(`/tasks/${id}`, { pinned }),
   createTaskCategory: (name: string) => post<TaskCategory>("/task-categories", { name }),
@@ -486,6 +493,22 @@ export const api = {
   toggleTaskInterceptRule: (id: string, ruleId: number, enabled: boolean) =>
     post<{ ok: boolean; enabled: boolean }>(`/tasks/${id}/intercept-rules/${ruleId}/toggle`, { enabled }),
 
+  // ---- Target gate ----
+  taskTargetPins: (id: string) =>
+    get<{ pins: TargetPin[] | null }>(`/tasks/${id}/target-pins`).then((r) => arr(r.pins)),
+  revokeTaskTargetPin: (id: string, pinId: number) => post<TargetPin>(`/tasks/${id}/target-pins/${pinId}/revoke`),
+  targetExemptions: () =>
+    get<{ exemptions: TargetExemption[] | null; derived: TargetExemption[] | null }>("/target-gate/exemptions").then(
+      (r): TargetExemptions => ({ exemptions: arr(r.exemptions), derived: arr(r.derived) }),
+    ),
+  setTargetExemptions: (exemptions: TargetExemption[]) =>
+    put<{ exemptions: TargetExemption[] }>("/target-gate/exemptions", { exemptions }),
+
+  // ---- Emergency stop ----
+  emergencyStop: () => get<EmergencyStop>("/emergency-stop"),
+  engageEmergencyStop: (reason: string) => post<EmergencyStop>("/emergency-stop", { reason }),
+  releaseEmergencyStop: () => post<EmergencyStop>("/emergency-stop/release"),
+
   // Test scope list of this task (including scopes inherited from source tasks).
   taskScope: (id: string) => get<{ scope: TaskScopeRow[] }>(`/tasks/${id}/scope`),
   // Manually add one test scope row (kind=company/root_domain/subdomain/ip/cidr).
@@ -635,8 +658,11 @@ export const api = {
     scope: "filtered" | "all" | "selected";
     filters?: Omit<FindingQuery, "page" | "pageSize">;
     ids?: string[];
+    // Credentials in evidence headers and URLs are hidden unless this is set.
+    includeSecrets?: boolean;
   }) => {
     const p = new URLSearchParams({ format: opts.format, scope: opts.scope });
+    if (opts.includeSecrets) p.set("include_secrets", "1");
     if (opts.scope === "selected") {
       p.set("ids", (opts.ids ?? []).join(","));
     } else if (opts.scope === "filtered" && opts.filters) {
@@ -1068,7 +1094,10 @@ export const api = {
     const r = await fetch(`/api/report${tq(task)}`, {
       headers: token ? { Authorization: `Bearer ${token}` } : {},
     });
-    if (!r.ok) throw new Error(t("Report failed: {error}", { error: r.status }));
+    if (!r.ok) {
+      const body = (await r.json().catch(() => null)) as { error?: string } | null;
+      throw new Error(t("Report failed: {error}", { error: body?.error ?? r.status }));
+    }
     return r.text();
   },
   chatMentions: (kind: string, query: string, signal?: AbortSignal, cursor = "") =>

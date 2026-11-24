@@ -83,7 +83,14 @@ func (g *Guard) Hooks() *hook.Registry { return g.reg }
 
 func (g *Guard) preToolUse(ctx context.Context, ev hook.Event) hook.Result {
 	cmd := toolAuditCommand(ev)
+	if g.halted() {
+		return g.block(ev.ToolName, haltedMessage, cmd)
+	}
 	res := g.applyIntercept(ctx, ev, cmd)
+	if res.Decision != "block" && g.halted() {
+		// The stop came while the call waited for an approval.
+		return g.block(ev.ToolName, haltedMessage, cmd)
+	}
 	if g.targetOnly {
 		// Not recorded on a pass: the audit ring is for the gated worker and chat
 		// calls. A block still writes through block().
@@ -97,6 +104,11 @@ func (g *Guard) preToolUse(ctx context.Context, ev hook.Event) hook.Result {
 	}
 	return res
 }
+
+const haltedMessage = "[sudex platform control, not target defense] The operator triggered the emergency stop. " +
+	"The call was not executed. Stop working now: every further call is blocked until the operator releases the stop."
+
+func (g *Guard) halted() bool { return g.interceptor != nil && g.interceptor.Halted() }
 
 // toolAuditCommand is the shell-command surface for the audit log: Bash and
 // shell_open's command, shell_send's text. Other tools record an empty command.
@@ -131,7 +143,7 @@ type targetGate interface {
 const targetPasses = 3
 
 // gateScope returns the target-gate scope of the session, and whether its gate
-// is on. With the gate off (the default) no call reaches the gate.
+// is on. With the gate off no call reaches the gate.
 func (g *Guard) gateScope(ctx context.Context) (intercept.TargetScope, bool) {
 	scope, ok := intercept.TargetScopeFromContext(ctx)
 	return scope, ok && g.gate != nil && scope.Enabled != nil && scope.Enabled()

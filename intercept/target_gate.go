@@ -34,8 +34,11 @@ const literalResolver = "literal"
 // targetStore is what the gate reads and writes. The database implements it.
 type targetStore interface {
 	// BlockRules returns the asset block rules that apply to the scope: the
-	// global ones and, for a task, its own. Allow rules play no role in the gate.
+	// global ones and those of the task it works for.
 	BlockRules(scope db.TargetScopeRef) ([]db.AssetInterceptRule, error)
+	// AllowRules returns the authorised scope: the allow rules of the task the
+	// scope works for. A conversation has none, unless it retests a finding.
+	AllowRules(scope db.TargetScopeRef) ([]db.AssetInterceptRule, error)
 	// ActivePins returns the active pins that may cover (host, port) in scope,
 	// the pin on the exact port first.
 	ActivePins(scope db.TargetScopeRef, host string, port int) ([]*db.TargetPin, error)
@@ -49,14 +52,34 @@ type dbTargetStore struct{ d *db.DB }
 
 func (s dbTargetStore) BlockRules(scope db.TargetScopeRef) ([]db.AssetInterceptRule, error) {
 	rules, err := s.d.ListAssetInterceptRules()
-	if err != nil || scope.TaskID == 0 {
-		return rules, err
+	if err != nil {
+		return nil, err
 	}
-	block, _, err := s.d.Assets().TaskInterceptRulesSplit(scope.TaskID)
+	block, _, err := s.taskRules(scope)
 	if err != nil {
 		return nil, err
 	}
 	return append(rules, block...), nil
+}
+
+func (s dbTargetStore) AllowRules(scope db.TargetScopeRef) ([]db.AssetInterceptRule, error) {
+	_, allow, err := s.taskRules(scope)
+	return allow, err
+}
+
+// taskRules returns the rules of the task the scope works for: the task itself, or
+// for a retest conversation the task of the finding it retests.
+func (s dbTargetStore) taskRules(scope db.TargetScopeRef) (block, allow []db.AssetInterceptRule, err error) {
+	taskID := scope.TaskID
+	if scope.ConversationID > 0 {
+		if taskID, err = s.d.RetestTaskID(scope.ConversationID); err != nil {
+			return nil, nil, err
+		}
+	}
+	if taskID <= 0 {
+		return nil, nil, nil
+	}
+	return s.d.Assets().TaskInterceptRulesSplit(taskID)
 }
 
 func (s dbTargetStore) ActivePins(scope db.TargetScopeRef, host string, port int) ([]*db.TargetPin, error) {
@@ -78,8 +101,8 @@ func (s dbTargetStore) LogDecision(r db.TargetDecision) error {
 
 // CheckTargets decides, for one tool call of a gated scope, whether every
 // network target the call declares may be reached: extraction, asset block
-// rules, exemptions, resolution and the pin lookup. It creates no approval
-// request and never waits.
+// rules, exemptions, resolution, the authorised scope (inScope) and the pin
+// lookup. It creates no approval request and never waits.
 //
 // A block is reported in the result (Code, Reason and the target that caused
 // it) and logged as a decided row. Otherwise the returned requests are the
@@ -124,7 +147,8 @@ const (
 	coverDerived  = "derived"   // an exemption derived from the configuration
 	coverStored   = "stored"    // a stored exemption that holds
 	coverPin      = "pin"       // a pin that holds every resolved address
-	coverNameOnly = "name_only" // a pin that is name-only for this call
+	coverNameOnly = "name_only" // a pin, or the authorised scope, that is name-only for this call
+	coverScope    = "scope"     // an allow rule of the task
 )
 
 // checkedTarget is one target of the call and what the gate learned about it.
@@ -157,6 +181,10 @@ func (c *targetCheck) run(targets []Target) ([]TargetRequest, TargetResult) {
 	rules, err := i.targets.BlockRules(c.ref)
 	if err != nil {
 		return c.block(TargetGateUnavailable, "gate_unavailable", first, "the asset rules could not be read: "+err.Error())
+	}
+	allowed, err := i.targets.AllowRules(c.ref)
+	if err != nil {
+		return c.block(TargetGateUnavailable, "gate_unavailable", first, "the authorised scope could not be read: "+err.Error())
 	}
 	ex, err := i.loadExemptions()
 	if err != nil {
@@ -236,6 +264,14 @@ func (c *targetCheck) run(targets []Target) ([]TargetRequest, TargetResult) {
 		}
 		if ct.err != nil {
 			return c.block(TargetResolveFailed, "resolve_failed", ct, c.resolveFailure(ct))
+		}
+		if rule, ok := inScope(allowed, ct); ok {
+			ct.cover = coverScope
+			if nameOnly {
+				ct.cover = coverNameOnly
+			}
+			uses = append(uses, func() { c.scopeUsed(ct, rule) })
+			continue
 		}
 		pins, err := i.targets.ActivePins(c.ref, ct.Host, ct.Port)
 		if err != nil {
@@ -359,6 +395,17 @@ func (c *targetCheck) pinUsed(ct *checkedTarget, pin *db.TargetPin, nameOnly boo
 	t := ct.audit("pin_match")
 	t.PinID, t.PinVersion, t.PinnedIPs, t.NameOnlyEffective = pin.ID, pin.Version, pin.PinnedIPs, pin.NameOnlyEffective || nameOnly
 	c.log("allowed", fmt.Sprintf("Target %s is covered by pin v%d of %s.", ct.Target, pin.Version, c.scope.scopeName()), "", t)
+}
+
+// scopeUsed logs the first call of this process that an allow rule covers, per
+// scope, host, port and rule text.
+func (c *targetCheck) scopeUsed(ct *checkedTarget, rule db.AssetInterceptRule) {
+	key := "scope|" + c.scope.scopeName() + "|" + db.TargetKey(ct.Host, ct.Port) + "|" + rule.Kind + "|" + rule.Pattern
+	if _, seen := c.i.firstUse.LoadOrStore(key, true); seen {
+		return
+	}
+	c.log("allowed", fmt.Sprintf("Target %s is in the authorised scope of %s (%s).", ct.Target, c.scope.scopeName(), rule.Pattern),
+		"", ct.audit("in_scope"))
 }
 
 // blockRule matches the asset block rules against a target: its name, and its

@@ -417,6 +417,9 @@ func (s *Server) pgSendConversationMessage(w http.ResponseWriter, r *http.Reques
 	if !ok {
 		return
 	}
+	if s.refuseWhenHalted(w) {
+		return
+	}
 	var req struct {
 		Message     string           `json:"message"`
 		Attachments []chatAttachment `json:"attachments,omitempty"` // files uploaded via method 1 (paths relative to the conversation working dir)
@@ -516,7 +519,11 @@ func (s *Server) conversationRunContext(id int64, busyKey string) (context.Conte
 	ctx, cancel := context.WithCancelCause(intercept.WithConvID(s.ctx, id))
 	s.chatMu.Lock()
 	s.chatCancel[busyKey] = cancel
+	halted := s.halted() // read under chatMu: the stop cancels what is registered there
 	s.chatMu.Unlock()
+	if halted {
+		cancel(agent.AbortEmergencyStop)
+	}
 	return ctx, cancel
 }
 
@@ -641,7 +648,7 @@ func (s *Server) readTriggerBehavior(agentKey string) triggerBehavior {
 // merging by task / all / none); parallel → run each fire in its own concurrent
 // conversation up to trigger_max_parallel. Distinct agents always run concurrently.
 func (s *Server) StartTriggeredRun(agentKey, title, message string, taskID int64, mergeable bool, taskDesc, taskGoal string) {
-	if s.m.pg == nil || s.chatAgentRef() == nil {
+	if s.m.pg == nil || s.chatAgentRef() == nil || s.halted() {
 		return
 	}
 	cfg := s.readTriggerBehavior(agentKey) // DB read BEFORE the lock (never under queueMu)
@@ -662,7 +669,7 @@ func (s *Server) StartTriggeredRun(agentKey, title, message string, taskID int64
 // launched run re-pumps on completion (runAndPump) to fill the freed slot. Caller
 // holds queueMu.
 func (s *Server) pumpLocked(agentKey string) {
-	if s.ctx.Err() != nil {
+	if s.ctx.Err() != nil || s.halted() {
 		return
 	}
 	cfg := s.triggerCfg[agentKey]
@@ -851,6 +858,9 @@ func (s *Server) runTriggeredRun(item triggeredRun) {
 			log.Printf("[trigger] run for %s panicked: %v", item.agentKey, r)
 		}
 	}()
+	if s.halted() {
+		return
+	}
 	pg := s.m.pg
 	c, err := pg.CreateConversationGated(item.agentKey, firstLine(item.title, 60), nil, item.targetGate)
 	if err != nil {

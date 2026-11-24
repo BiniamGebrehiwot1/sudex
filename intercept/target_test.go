@@ -217,8 +217,8 @@ func TestExtractUnknownToolScansStringLeaves(t *testing.T) {
 	wantTargets(t, "input that is not JSON", ExtractTargets("mcp__scan__run", []byte("https://app.example.com/")))
 }
 
-// A bare name is not a target in a command: a file name is a valid host name,
-// so reading bare names would ask on every script run.
+// A bare name is not a target outside a network client: a file name is a valid host
+// name, so reading bare names everywhere would ask on every script run.
 func TestExtractDoesNotTreatFileNamesAsHosts(t *testing.T) {
 	for _, cmd := range []string{
 		"python3 x.py", "node server.js --watch", "cat notes.txt README.md", "bash ./run.sh && go test ./...",
@@ -234,7 +234,7 @@ func TestExtractDoesNotTreatFileNamesAsHosts(t *testing.T) {
 // change only if that decision changes.
 
 func TestBypass_BareHostnameNotExtracted(t *testing.T) {
-	for _, cmd := range []string{"nmap app.example.com", "ping -c1 app.example.com", "curl app.example.com/login", "ssh root@app.example.com", "nc db 5432"} {
+	for _, cmd := range []string{"nc db 5432", "ssh root@dc01", "mytool app.example.com", "curl $(cat host).example.com", "curl ${H:-app}.example.com"} {
 		wantTargets(t, cmd, targetsOf("Bash", command(cmd)))
 	}
 }
@@ -243,7 +243,7 @@ func TestBypass_EncodedCommandHidesTarget(t *testing.T) {
 	for _, cmd := range []string{
 		"echo Y3VybCBodHRwczovL2FwcC5leGFtcGxlLmNvbS8= | base64 -d | sh",
 		`python3 -c "import urllib.request as u; u.urlopen('https:/'+'/app.example'+'.com/')"`,
-		"H=app.example; curl $H.com",
+		"H=app.example; curl $H$(echo .com)",
 		"curl http://$TARGET/login https://${HOST}:8443/",
 		"curl 'http://{app.example.com}/'",
 	} {

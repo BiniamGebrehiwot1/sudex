@@ -18,6 +18,7 @@ import { StatusBadge } from "@/components/status-badge";
 import { TablePagination } from "@/components/table-pagination";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Checkbox } from "@/components/ui/checkbox";
 import {
   Dialog,
   DialogContent,
@@ -288,6 +289,7 @@ export default function FindingsPage() {
   // Export dialog state: scope (current filter / all / selected) × format (single md / per-finding md zip / csv / json).
   const [exportOpen, setExportOpen] = React.useState(false);
   const [exportScope, setExportScope] = React.useState<"filtered" | "all" | "selected">("filtered");
+  const [exportSecrets, setExportSecrets] = React.useState(false);
   const [exportFormat, setExportFormat] = React.useState<"md-single" | "md-zip" | "csv" | "json">("md-single");
   const [exporting, setExporting] = React.useState(false);
 
@@ -314,6 +316,7 @@ export default function FindingsPage() {
   // When opening the export dialog, default the scope to "Selected" if any rows are checked, else "Current filter".
   function openExport() {
     setExportScope(selectedIds.size > 0 ? "selected" : "filtered");
+    setExportSecrets(false);
     setExportOpen(true);
   }
 
@@ -336,6 +339,7 @@ export default function FindingsPage() {
           company,
         },
         ids: [...selectedIds],
+        includeSecrets: exportSecrets,
       });
       setExportOpen(false);
       toast.success(t("Export download started"));
@@ -1532,6 +1536,24 @@ export default function FindingsPage() {
                   <RadioGroupItem id="export-format-json" value="json" /> JSON (.json)
                 </label>
               </RadioGroup>
+            </div>
+
+            <div className="flex flex-col gap-2">
+              <label htmlFor="export-include-secrets" className="flex items-center gap-2 text-sm">
+                <Checkbox
+                  id="export-include-secrets"
+                  checked={exportSecrets}
+                  onCheckedChange={(v) => setExportSecrets(v === true)}
+                />
+                {t("Include cookies, tokens and passwords from captured headers")}
+              </label>
+              <p className="text-xs text-muted-foreground">
+                {exportSecrets
+                  ? t("The file will contain working credentials. Share it only with people who may use them.")
+                  : t(
+                      "Credentials in captured headers and URLs are hidden. Message bodies and finding text are exported as recorded, so check them before sharing.",
+                    )}
+              </p>
             </div>
           </div>
 

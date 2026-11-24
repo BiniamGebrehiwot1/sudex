@@ -401,3 +401,61 @@ func TestFindingFilenameUnicodeAndIDSuffix(t *testing.T) {
 		t.Fatalf("expected preserved distinct ID suffixes: f1=%q f2=%q", f1, f2)
 	}
 }
+
+// A false positive, duplicate or ignored finding is counted but never written up,
+// and nothing the operator has not confirmed is called confirmed.
+func TestMarkdownTriageStatus(t *testing.T) {
+	row := func(status, verification string) db.FindingQuality {
+		return db.FindingQuality{FindingMeta: db.FindingMeta{ID: 1, Status: status}, VerificationStatus: verification}
+	}
+	rows := map[int64]db.FindingQuality{
+		1: row(db.FindingConfirmed, db.VerificationVerified),
+		2: row(db.FindingPending, db.VerificationUnverified),
+		3: row(db.FindingFalsePositive, db.VerificationVerified),
+		4: row(db.FindingDuplicate, ""),
+		5: row(db.FindingIgnored, ""),
+		6: row(db.FindingPending, db.VerificationFalsePositive),   // verifier ruled it out, untriaged
+		7: row(db.FindingConfirmed, db.VerificationFalsePositive), // a human overruled the verifier
+		8: row("some_new_status", ""),
+	}
+	var nodes []*db.Node
+	for id := int64(1); id <= 9; id++ { // 9 has no row
+		nodes = append(nodes, reportNode(id, "high", fmt.Sprintf("finding-%d", id)))
+	}
+	md := Markdown(Input{Title: "t", Findings: nodes, Quality: rows})
+	for _, want := range []string{
+		"- Findings: **5** (2 confirmed, 1 not yet confirmed, 1 status unknown, 1 some_new_status)\n",
+		"- Excluded by triage, not listed below: 2 false positive, 1 duplicate, 1 ignored\n",
+		"- **Status**: confirmed\n", "- **Status**: not yet confirmed\n", "- **Status**: status unknown\n",
+		"- Assets: none recorded\n",
+	} {
+		if !strings.Contains(md, want) {
+			t.Errorf("missing %q in\n%s", want, md)
+		}
+	}
+	for id, shown := range map[int]bool{1: true, 2: true, 3: false, 4: false, 5: false, 6: false, 7: true, 8: true, 9: true} {
+		if got := strings.Contains(md, fmt.Sprintf("finding-%d\n", id)); got != shown {
+			t.Errorf("finding-%d listed=%v, want %v", id, got, shown)
+		}
+	}
+
+	ruledOut := Markdown(Input{Title: "t", Findings: nodes[2:3], Quality: rows})
+	if !strings.Contains(ruledOut, "- Findings: **0**\n") || !strings.Contains(ruledOut, "_No findings to report._") {
+		t.Errorf("a lone false positive was reported\n%s", ruledOut)
+	}
+	// A failed lookup says nothing about triage: list everything, confirm nothing.
+	unknown := Markdown(Input{Title: "t", Findings: nodes[2:3]})
+	if !strings.Contains(unknown, "- Findings: **1** (1 status unknown)") || strings.Contains(unknown, "Excluded") {
+		t.Errorf("lookup failure was read as a verdict\n%s", unknown)
+	}
+}
+
+func TestMarkdownSortsInfoLast(t *testing.T) {
+	md := Markdown(Input{Title: "t", Truncated: true, Findings: []*db.Node{reportNode(1, "info", "first-in"), reportNode(2, "critical", "second-in")}, Quality: map[int64]db.FindingQuality{}})
+	if strings.Index(md, "second-in") > strings.Index(md, "first-in") {
+		t.Errorf("info ranked above critical\n%s", md)
+	}
+	if !strings.Contains(md, "- **Incomplete**: only the 2 most recent findings were read") {
+		t.Errorf("truncation not stated\n%s", md)
+	}
+}
