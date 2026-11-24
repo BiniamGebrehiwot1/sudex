@@ -336,7 +336,10 @@ func hostWithPort(host, scheme string) string {
 func (s *Server) requireAuth(h http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		p := r.URL.Path
-		if strings.HasPrefix(p, "/api/auth/") || p == "/api/health" || p == "/api/ready" {
+		// Agent-facing routes carry their own credential (enroll: the enrollment
+		// token in the body; heartbeat: the agent bearer), not the operator session.
+		if strings.HasPrefix(p, "/api/auth/") || p == "/api/health" || p == "/api/ready" ||
+			p == "/api/host-agents/enroll" || p == "/api/host-agents/heartbeat" {
 			h.ServeHTTP(w, r)
 			return
 		}
