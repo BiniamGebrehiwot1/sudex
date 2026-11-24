@@ -43,6 +43,10 @@ func main() {
 		interval  = flag.Duration("interval", time.Minute, "heartbeat interval")
 		insecure  = flag.Bool("insecure", false, "skip TLS certificate verification (self-signed sudex only)")
 		once      = flag.Bool("once", false, "enroll (if needed) and send a single heartbeat, then exit")
+		posture   = flag.Bool("posture", true, "scan this host's own open TCP ports and report them")
+		ports     = flag.String("ports", defaultPorts, "comma-separated TCP ports (and a-b ranges) to scan")
+		scanTO    = flag.Duration("scan-timeout", 2*time.Second, "per-port connect timeout")
+		scanConc  = flag.Int("scan-concurrency", 64, "number of concurrent port probes")
 	)
 	flag.Parse()
 
@@ -64,6 +68,12 @@ func main() {
 				TLSClientConfig: &tls.Config{InsecureSkipVerify: *insecure}, //nolint:gosec // opt-in for self-signed sudex
 			},
 		},
+		scan: scanConfig{
+			enabled:     *posture,
+			ports:       parsePorts(*ports),
+			timeout:     *scanTO,
+			concurrency: *scanConc,
+		},
 	}
 
 	st, _ := loadState(*statePath)
@@ -81,10 +91,16 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 
-	// First heartbeat right away so the console shows the agent live.
+	// First heartbeat right away so the console shows the agent live, then a
+	// posture scan of this host's own open ports.
 	hbErr := c.heartbeat(st)
 	if hbErr != nil {
 		log.Printf("heartbeat failed: %v", hbErr)
+	}
+	if c.scan.enabled {
+		if err := c.reportPosture(st); err != nil {
+			log.Printf("posture report failed: %v", err)
+		}
 	}
 	if *once {
 		// A one-shot run reports the heartbeat outcome in its exit code so it can
@@ -106,6 +122,11 @@ func main() {
 		case <-ticker.C:
 			if err := c.heartbeat(st); err != nil {
 				log.Printf("heartbeat failed: %v", err)
+			}
+			if c.scan.enabled {
+				if err := c.reportPosture(st); err != nil {
+					log.Printf("posture report failed: %v", err)
+				}
 			}
 		}
 	}
@@ -168,6 +189,7 @@ func gatherHostInfo() hostInfo {
 type client struct {
 	base string
 	http *http.Client
+	scan scanConfig
 }
 
 // enroll trades the enrollment token for an agent bearer and persists it.
