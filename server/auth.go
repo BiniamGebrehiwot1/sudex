@@ -339,7 +339,8 @@ func (s *Server) requireAuth(h http.Handler) http.Handler {
 		// Agent-facing routes carry their own credential (enroll: the enrollment
 		// token in the body; heartbeat: the agent bearer), not the operator session.
 		if strings.HasPrefix(p, "/api/auth/") || p == "/api/health" || p == "/api/ready" ||
-			p == "/api/host-agents/enroll" || p == "/api/host-agents/heartbeat" {
+			p == "/api/host-agents/enroll" || p == "/api/host-agents/heartbeat" ||
+			p == "/api/host-agents/posture" {
 			h.ServeHTTP(w, r)
 			return
 		}
