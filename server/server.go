@@ -1007,6 +1007,16 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/sync/scopesentry/projects", s.syncSSProjects)
 	mux.HandleFunc("GET /api/sync/scopesentry/tasks", s.syncSSTasks)
 	mux.HandleFunc("POST /api/sync/scopesentry/sync", s.syncSSRun)
+	// Host collector agents (PR1: enrollment + skeleton). The two agent-facing
+	// routes (enroll, heartbeat) authenticate themselves and are exempt from the
+	// operator session in requireAuth; the rest require the operator session.
+	mux.HandleFunc("GET /api/host-agents", s.listAgents)
+	mux.HandleFunc("POST /api/host-agents/{id}/revoke", s.revokeAgent)
+	mux.HandleFunc("POST /api/host-agents/enroll", s.enrollAgent)
+	mux.HandleFunc("POST /api/host-agents/heartbeat", s.agentHeartbeat)
+	mux.HandleFunc("GET /api/tasks/{id}/host-agents", s.listTaskAgents)
+	mux.HandleFunc("POST /api/tasks/{id}/host-agents/token", s.mintEnrollToken)
+	mux.HandleFunc("POST /api/tasks/{id}/host-agents/token/{tid}/revoke", s.revokeEnrollToken)
 	// Skill CRUD (filesystem)
 	mux.HandleFunc("GET /api/skills", s.fsListSkills)
 	mux.HandleFunc("POST /api/skills", s.fsCreateSkill)
