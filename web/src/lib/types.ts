@@ -550,6 +550,18 @@ export interface FindingAsset {
   label: string;
 }
 
+export type FindingProof = "traffic" | "retest" | "output" | "none";
+
+// Automatic second check of new findings: configuration and today's use.
+export interface SecondCheck {
+  enabled: boolean;
+  severities: Severity[];
+  daily_limit: number;
+  today: number;
+  running: number;
+  unavailable?: string; // why no check can start now
+}
+
 export interface Finding {
   traffic_count?: number;
   evidence_version?: number;
@@ -558,6 +570,10 @@ export interface Finding {
   poe_level?: number; // proof-of-exploitation level (3 or 4 when verified); 0 = none declared
   verification_status?: VerificationStatus; // automated verification outcome (S1)
   verification_note?: string; // why the status was reached; empty when verified
+  proof?: FindingProof; // what the server recorded in support of the finding; absent = unknown
+  check_verdict?: FindingRetest["verdict"]; // verdict of the latest completed retest or second check
+  similar_to?: string; // earlier finding this one looks like
+  similar_reason?: string;
   counterevidence?: string; // what was tested and did not work; optional, omitted when empty
   confidence_rationale?: string; // why the conclusion holds; optional, omitted when empty
   id: string;
@@ -799,7 +815,9 @@ export interface FindingRetest {
   finding_id: number;
   conversation_id: number | null;
   status: "pending" | "running" | "completed" | "failed" | "stopped";
-  verdict: "" | "reproduced" | "fixed" | "inconclusive";
+  verdict: "" | "reproduced" | "fixed" | "not_reproduced" | "inconclusive";
+  origin?: "manual" | "second_check";
+  evidence_tied?: boolean; // the evidence quotes tool output of this session
   notes: string;
   summary: string;
   evidence: string;

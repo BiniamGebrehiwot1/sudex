@@ -121,7 +121,8 @@ func TestFindingStatusReopensProvedGoals(t *testing.T) {
 		if _, err := d.StartFindingRetest(ctx, rt.ID); err != nil {
 			t.Fatal(err)
 		}
-		if err := d.RecordFindingRetestResult(ctx, conv.ID, "fixed", "patched", "verified 403"); err != nil {
+		observe(t, d, conv.ID)
+		if err := d.RecordFindingRetestResult(ctx, conv.ID, "fixed", "patched", observed); err != nil {
 			t.Fatal(err)
 		}
 		if err := d.FinishFindingRetest(rt.ID, "completed", ""); err != nil {

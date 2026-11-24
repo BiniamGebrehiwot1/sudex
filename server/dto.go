@@ -326,6 +326,10 @@ type FindingDTO struct {
 	PoELevel              int                        `json:"poe_level"`
 	VerificationStatus    string                     `json:"verification_status"`
 	VerificationNote      string                     `json:"verification_note"`
+	Proof                 string                     `json:"proof,omitempty"`                // traffic | retest | output | none (db.FindingProof); "" = no standalone row
+	CheckVerdict          string                     `json:"check_verdict,omitempty"`        // verdict of the latest completed retest or second check
+	SimilarTo             string                     `json:"similar_to,omitempty"`           // earlier finding this one looks like
+	SimilarReason         string                     `json:"similar_reason,omitempty"`       // why it does
 	Counterevidence       string                     `json:"counterevidence,omitempty"`      // what was tested and did not work; optional
 	ConfidenceRationale   string                     `json:"confidence_rationale,omitempty"` // why the conclusion holds; optional
 
@@ -348,6 +352,13 @@ type FindingDTO struct {
 	Inherited       bool              `json:"inherited,omitempty"`
 	Assets          []FindingAssetDTO `json:"assets,omitempty"`
 	TS              string            `json:"ts"`
+}
+
+func (d *FindingDTO) setProof(p db.FindingProofFields) {
+	d.Proof, d.CheckVerdict = p.Proof(), p.CheckVerdict
+	if p.SimilarTo > 0 {
+		d.SimilarTo, d.SimilarReason = i64s(p.SimilarTo), p.SimilarReason
+	}
 }
 
 // FindingAssetDTO is one asset a finding is anchored to, pre-labelled for display.
@@ -438,6 +449,7 @@ func findingDTOsForOwner(taskID, description string, in []*db.Node, meta map[int
 			d.FindingID = i64s(m.ID)
 			d.Status = m.Status
 			d.TrafficCount = m.TrafficCount
+			d.setProof(m.FindingProofFields)
 			d.Assets = findingAssetDTOs(m.AssetIDs, assets)
 		}
 		out = append(out, d)
@@ -485,6 +497,7 @@ func findingFromDB(f *db.DBFinding, assets map[int64]*db.Asset) FindingDTO {
 		Report:      f.Report,
 		TS:          rfc3339(f.CreatedAt),
 	}
+	d.setProof(f.FindingProofFields)
 	d.Assets = findingAssetDTOs(f.AssetIDs, assets)
 	if f.TaskID != nil {
 		d.TaskID = i64s(*f.TaskID)

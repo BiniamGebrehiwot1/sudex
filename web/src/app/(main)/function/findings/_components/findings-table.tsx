@@ -39,7 +39,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { statusMeta, type Tone, toneClasses } from "@/lib/status";
 import type {
   ActiveFindingRetest,
-  Finding,
+  Finding, FindingProof,
   FindingReportState,
   FindingStatus,
   Severity,
@@ -128,6 +128,42 @@ export function VerificationBadge({ finding }: { finding: Pick<Finding, "verific
       )}
     >
       {label}
+    </span>
+  );
+}
+
+// What the server recorded in support of a finding → label/tone/explanation.
+export const PROOF_META: Record<FindingProof, { label: string; tone: Tone; help: string }> = {
+  traffic: { label: t("Traffic attached"), tone: "green", help: t("Captured requests and responses are bound as proof.") },
+  retest: { label: t("Reproduced"), tone: "green", help: t("An independent retest reproduced it and quoted its own output.") },
+  output: { label: t("Output quoted"), tone: "blue", help: t("The evidence quotes recorded tool output.") },
+  none: {
+    label: t("Unproven"),
+    tone: "red",
+    help: t("No captured traffic, recorded tool output or successful retest supports it. Treat it as a lead."),
+  },
+};
+
+export const CHECK_LABELS: Record<string, string> = {
+  reproduced: t("Reproduced"),
+  not_reproduced: t("Could not be reproduced"),
+  fixed: t("No longer reproducible (fixed)"),
+  inconclusive: t("Inconclusive"),
+};
+
+// ProofBadge renders nothing when the finding has no standalone row to derive it from.
+export function ProofBadge({ finding }: { finding: Pick<Finding, "proof"> }) {
+  const meta = finding.proof ? PROOF_META[finding.proof] : undefined;
+  if (!meta) return null;
+  return (
+    <span
+      title={meta.help}
+      className={cn(
+        "inline-flex w-fit items-center whitespace-nowrap rounded-full border px-2 py-0.5 text-xs",
+        toneClasses[meta.tone],
+      )}
+    >
+      {meta.label}
     </span>
   );
 }
@@ -297,6 +333,12 @@ export function FindingsTable({
                     <div className="flex flex-wrap items-center gap-1">
                       <Badge variant="secondary">{t("Traffic evidence: {count}", { count: f.traffic_count ?? 0 })}</Badge>
                       <VerificationBadge finding={f} />
+                      <ProofBadge finding={f} />
+                      {f.similar_to && (
+                        <Badge variant="outline" title={f.similar_reason}>
+                          {t("Possible duplicate of #{id}", { id: f.similar_to })}
+                        </Badge>
+                      )}
                       {f.task_id && (
                         <Link
                           href={`/function/tasks/detail?id=${f.task_id}`}

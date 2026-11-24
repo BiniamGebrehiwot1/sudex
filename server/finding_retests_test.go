@@ -102,6 +102,13 @@ func waitRetestIdle(t *testing.T, s *Server) {
 	t.Error("conversation did not become idle")
 }
 
+const observedOutput = "HTTP/1.1 403 Forbidden for the original payload"
+
+// observe records a line of tool output in the session: what a verdict has to quote.
+func observe(s *Server, conversationID int64) {
+	_, _ = s.m.pg.AppendConvActivity(conversationID, db.Activity{Worker: db.FindingRetestAgentKey, Kind: "tool_result", Tool: "Bash", Detail: observedOutput})
+}
+
 func TestRetestActiveStatusLifecycle(t *testing.T) {
 	s, fid := newRetestServer(t)
 	check := func(want string, conversationID int64) {
@@ -147,7 +154,8 @@ func TestRetestActiveStatusLifecycle(t *testing.T) {
 		}
 		check("running", c.ID)
 		if terminal == "completed" {
-			if err := s.m.pg.RecordFindingRetestResult(t.Context(), c.ID, "fixed", "summary", "proof"); err != nil {
+			observe(s, c.ID)
+			if err := s.m.pg.RecordFindingRetestResult(t.Context(), c.ID, "fixed", "summary", observedOutput); err != nil {
 				t.Fatal(err)
 			}
 			check("running", c.ID) // A staged verdict is still running until the turn ends.
@@ -266,9 +274,10 @@ func TestRetestStopsFailuresAndNoVerdict(t *testing.T) {
 func TestRetestFixedUpdatesFindingThroughConversation(t *testing.T) {
 	s, fid := newRetestServer(t)
 	var calls atomic.Int32
-	setRetestProvider(s, retestProvider{complete: func(context.Context, llm.CompletionRequest) (llm.Message, string, llm.Usage, error) {
+	setRetestProvider(s, retestProvider{complete: func(ctx context.Context, _ llm.CompletionRequest) (llm.Message, string, llm.Usage, error) {
 		if calls.Add(1) == 1 {
-			return llm.Message{Role: llm.RoleAssistant, Content: []llm.ContentBlock{{Type: llm.BlockToolUse, ID: "fixed-result", Name: "record_finding_retest_result", Input: json.RawMessage(`{"verdict":"fixed","summary":"fix is effective","evidence":"the original trigger condition no longer works; the normal control remains usable."}`)}}}, "tool_use", llm.Usage{}, nil
+			observe(s, intercept.ConvIDFromContext(ctx))
+			return llm.Message{Role: llm.RoleAssistant, Content: []llm.ContentBlock{{Type: llm.BlockToolUse, ID: "fixed-result", Name: "record_finding_retest_result", Input: json.RawMessage(`{"verdict":"fixed","summary":"fix is effective","evidence":"the original trigger condition no longer works:\n` + observedOutput + `"}`)}}}, "tool_use", llm.Usage{}, nil
 		}
 		return llm.Message{Role: llm.RoleAssistant, Content: []llm.ContentBlock{llm.TextBlock("conclusion saved")}}, "end_turn", llm.Usage{}, nil
 	}})
@@ -285,6 +294,40 @@ func TestRetestFixedUpdatesFindingThroughConversation(t *testing.T) {
 	w = retestRequest(s.patchFinding, "PATCH", fid, `{"status":"fixed"}`)
 	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"status":"fixed"`) {
 		t.Fatalf("manual fixed: %d %s", w.Code, w.Body)
+	}
+}
+
+// A verdict without an observation is refused: an agent cannot close, verify or rule
+// out a finding on its word, nor by quoting the evidence it was given.
+func TestRetestVerdictNeedsAnObservation(t *testing.T) {
+	for _, evidence := range []string{"I checked it carefully and the issue is gone.", "original proof of the finding, quoted from the record"} {
+		s, fid := newRetestServer(t)
+		if _, err := s.m.pg.Exec(`UPDATE findings SET evidence=$2 WHERE id=$1`, fid, "original proof of the finding, quoted from the record"); err != nil {
+			t.Fatal(err)
+		}
+		var calls atomic.Int32
+		input, _ := json.Marshal(map[string]string{"verdict": "fixed", "summary": "fix is effective", "evidence": evidence})
+		setRetestProvider(s, retestProvider{complete: func(_ context.Context, req llm.CompletionRequest) (llm.Message, string, llm.Usage, error) {
+			switch calls.Add(1) {
+			case 1:
+				return llm.Message{Role: llm.RoleAssistant, Content: []llm.ContentBlock{{Type: llm.BlockToolUse, ID: "ctx", Name: "get_finding_retest_context", Input: json.RawMessage(`{}`)}}}, "tool_use", llm.Usage{}, nil
+			case 2:
+				return llm.Message{Role: llm.RoleAssistant, Content: []llm.ContentBlock{{Type: llm.BlockToolUse, ID: "res", Name: "record_finding_retest_result", Input: input}}}, "tool_use", llm.Usage{}, nil
+			}
+			if raw, _ := json.Marshal(req.Messages); !bytes.Contains(raw, []byte("word for word")) {
+				t.Error("the agent was not told why its verdict was refused")
+			}
+			return llm.Message{Role: llm.RoleAssistant, Content: []llm.ContentBlock{llm.TextBlock("done")}}, "end_turn", llm.Usage{}, nil
+		}})
+		if w := retestRequest(s.startFindingRetest, "POST", fid, `{}`); w.Code != http.StatusAccepted {
+			t.Fatalf("create: %d %s", w.Code, w.Body)
+		}
+		waitRetestIdle(t, s)
+		f, err := s.m.pg.GetFinding(fid)
+		rows, _ := s.m.pg.ListFindingRetests(fid)
+		if err != nil || f.Status != db.FindingPending || f.VerificationStatus != db.VerificationUnverified || len(rows) != 1 || rows[0].Verdict != "" || rows[0].Status != "failed" {
+			t.Fatalf("%q: finding=%+v retest=%+v err=%v", evidence, f, rows, err)
+		}
 	}
 }
 

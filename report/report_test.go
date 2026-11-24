@@ -459,3 +459,46 @@ func TestMarkdownSortsInfoLast(t *testing.T) {
 		t.Errorf("truncation not stated\n%s", md)
 	}
 }
+
+// A finding nothing recorded supports is listed apart, as a lead; one whose row is
+// missing or could not be read is not called unproven.
+func TestMarkdownSeparatesUnproven(t *testing.T) {
+	row := func(status string, p db.FindingProofFields) db.FindingQuality {
+		return db.FindingQuality{FindingMeta: db.FindingMeta{ID: 1, Status: status, FindingProofFields: p}}
+	}
+	rows := map[int64]db.FindingQuality{
+		1: row(db.FindingPending, db.FindingProofFields{}),
+		2: row(db.FindingPending, db.FindingProofFields{ProofTrafficCount: 1}),
+		3: row(db.FindingPending, db.FindingProofFields{EvidenceOrigin: db.EvidenceOriginRecorded, SimilarTo: 42}),
+		4: row(db.FindingPending, db.FindingProofFields{Reproduced: true, CheckVerdict: "reproduced"}),
+		5: row(db.FindingConfirmed, db.FindingProofFields{EvidenceOrigin: db.EvidenceOriginUnverified, CheckVerdict: "not_reproduced"}),
+	}
+	var nodes []*db.Node
+	for id := int64(1); id <= 6; id++ { // 6 has no row
+		nodes = append(nodes, reportNode(id, "high", fmt.Sprintf("finding-%d", id)))
+	}
+	md := Markdown(Input{Title: "t", Findings: nodes, Quality: rows})
+	proven, unproven, found := strings.Cut(md, "## Unproven\n")
+	if !found || !strings.Contains(md, "- Findings: **6** (") || !strings.Contains(md, "- Of these **1** unproven") {
+		t.Fatalf("no unproven section\n%s", md)
+	}
+	for id := 1; id <= 6; id++ {
+		title := fmt.Sprintf("finding-%d\n", id)
+		if strings.Contains(unproven, title) != (id == 1) || strings.Contains(proven, title) != (id != 1) {
+			t.Errorf("finding-%d is in the wrong section", id)
+		}
+	}
+	for _, want := range []string{"- **Evidence**: captured traffic", "- **Evidence**: quotes recorded tool output", "- **Evidence**: reproduced in an independent retest",
+		"- **Evidence**: none recorded - unproven", "- **Independent check**: could not be reproduced", "- **Possible duplicate of**: #42"} {
+		if !strings.Contains(proven, want) {
+			t.Errorf("missing %q", want)
+		}
+	}
+	only := Markdown(Input{Title: "t", Findings: nodes[:1], Quality: rows})
+	if !strings.Contains(only, "_No proven findings._") || strings.Contains(only, "_No findings to report._") {
+		t.Errorf("a lone lead\n%s", only)
+	}
+	if unknown := Markdown(Input{Title: "t", Findings: nodes[:1]}); strings.Contains(unknown, "unproven") {
+		t.Errorf("a failed lookup was called unproven\n%s", unknown)
+	}
+}

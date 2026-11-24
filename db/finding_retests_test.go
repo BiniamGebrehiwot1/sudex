@@ -27,6 +27,17 @@ func retestDB(t *testing.T) (*DB, int64) {
 	return d, fid
 }
 
+// observed is a line of tool output, and observe records it as output of the session:
+// what a verdict has to quote.
+const observed = "HTTP/1.1 403 Forbidden for the original payload"
+
+func observe(t *testing.T, d *DB, conversationID int64) {
+	t.Helper()
+	if _, err := d.AppendConvActivity(conversationID, Activity{Worker: FindingRetestAgentKey, Kind: "tool_result", Tool: "Bash", Detail: "$ curl\n" + observed + "\n"}); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestRetestAtomicDeduplicationAndHistory(t *testing.T) {
 	d, fid := retestDB(t)
 	var wg sync.WaitGroup
@@ -91,12 +102,13 @@ func TestRetestAtomicDeduplicationAndHistory(t *testing.T) {
 	if err := d.RecordFindingRetestResult(ctx, 0, "fixed", "summary", "proof"); !errors.Is(err, ErrRetestNotRunning) {
 		t.Fatal("unscoped write accepted", err)
 	}
+	observe(t, d, *r.ConversationID)
 	for range 2 {
-		if err := d.RecordFindingRetestResult(ctx, *r.ConversationID, "fixed", "fix verification passed", "control works normally, original trigger condition no longer applies"); err != nil {
+		if err := d.RecordFindingRetestResult(ctx, *r.ConversationID, "fixed", "fix verification passed", "control works normally:\n"+observed); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if err := d.RecordFindingRetestResult(ctx, *r.ConversationID, "reproduced", "different", "proof"); !errors.Is(err, ErrRetestNotRunning) {
+	if err := d.RecordFindingRetestResult(ctx, *r.ConversationID, "reproduced", "different", observed); !errors.Is(err, ErrRetestNotRunning) {
 		t.Fatal("overwrote staged result", err)
 	}
 	if err := d.FinishFindingRetest(r.ID, "completed", ""); err != nil {
@@ -211,7 +223,8 @@ func TestRetestFixedTriageOnlyAfterSuccessfulCompletion(t *testing.T) {
 				t.Fatal(err)
 			}
 			if tc.verdict != "" {
-				if err := d.RecordFindingRetestResult(t.Context(), c.ID, tc.verdict, "summary", "proof"); err != nil {
+				observe(t, d, c.ID)
+				if err := d.RecordFindingRetestResult(t.Context(), c.ID, tc.verdict, "summary", observed); err != nil {
 					t.Fatal(err)
 				}
 			}

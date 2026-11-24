@@ -12,6 +12,12 @@ import (
 
 const FindingRetestAgentKey = "retester"
 
+// Who started a retest.
+const (
+	RetestManual      = "manual"       // an operator, from the finding
+	RetestSecondCheck = "second_check" // the platform, for a new finding
+)
+
 // retestNoteSummaryRunes caps the retest summary copied into verification_note.
 const retestNoteSummaryRunes = 200
 
@@ -35,6 +41,8 @@ type FindingRetest struct {
 	ConversationID *int64          `json:"conversation_id"`
 	Status         string          `json:"status"`
 	Verdict        string          `json:"verdict"`
+	Origin         string          `json:"origin"`
+	EvidenceTied   bool            `json:"evidence_tied"` // the evidence quotes a tool result of this session
 	Notes          string          `json:"notes"`
 	Snapshot       json.RawMessage `json:"snapshot,omitempty"`
 	Summary        string          `json:"summary"`
@@ -45,7 +53,7 @@ type FindingRetest struct {
 	FinishedAt     *time.Time      `json:"finished_at"`
 }
 
-const retestCols = `id, finding_id, conversation_id, status, verdict, notes, summary, evidence, error, created_at, started_at, finished_at`
+const retestCols = `id, finding_id, conversation_id, status, verdict, notes, summary, evidence, error, created_at, started_at, finished_at, origin, evidence_tied`
 
 // ActiveFindingRetest is the small status payload polled by the findings list.
 // Finding IDs use the same string representation as the findings API.
@@ -77,7 +85,7 @@ func (d *DB) ListActiveFindingRetests(ctx context.Context) ([]ActiveFindingRetes
 func scanRetest(row interface{ Scan(...any) error }) (*FindingRetest, error) {
 	r := &FindingRetest{}
 	err := row.Scan(&r.ID, &r.FindingID, &r.ConversationID, &r.Status, &r.Verdict, &r.Notes,
-		&r.Summary, &r.Evidence, &r.Error, &r.CreatedAt, &r.StartedAt, &r.FinishedAt)
+		&r.Summary, &r.Evidence, &r.Error, &r.CreatedAt, &r.StartedAt, &r.FinishedAt, &r.Origin, &r.EvidenceTied)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
@@ -88,6 +96,15 @@ func scanRetest(row interface{ Scan(...any) error }) (*FindingRetest, error) {
 // and persists the first message. A finding row lock deduplicates simultaneous
 // clicks across clients; an existing active run is returned without dispatching.
 func (d *DB) CreateFindingRetest(ctx context.Context, findingID int64, notes string) (*FindingRetest, *Conversation, bool, error) {
+	return d.createFindingRetest(ctx, findingID, notes, RetestManual)
+}
+
+// CreateFindingSecondCheck is CreateFindingRetest for the automatic second check.
+func (d *DB) CreateFindingSecondCheck(ctx context.Context, findingID int64) (*FindingRetest, *Conversation, bool, error) {
+	return d.createFindingRetest(ctx, findingID, "", RetestSecondCheck)
+}
+
+func (d *DB) createFindingRetest(ctx context.Context, findingID int64, notes, origin string) (*FindingRetest, *Conversation, bool, error) {
 	tx, err := d.BeginTx(ctx, nil)
 	if err != nil {
 		return nil, nil, false, err
@@ -118,12 +135,12 @@ func (d *DB) CreateFindingRetest(ctx context.Context, findingID int64, notes str
 	// Pins are never copied: a pin belongs to the scope it was approved in.
 	c, err := scanConv(tx.QueryRowContext(ctx, `INSERT INTO conversations(agent_key,title,target_gate) VALUES ($1,$2,
 	COALESCE((SELECT t.target_gate FROM findings f JOIN tasks t ON t.id=f.task_id WHERE f.id=$3), false)) RETURNING `+convCols,
-		FindingRetestAgentKey, fmt.Sprintf("Retest #%d · %s", findingID, title), findingID))
+		FindingRetestAgentKey, fmt.Sprintf("%s #%d · %s", retestTitles[origin], findingID, title), findingID))
 	if err != nil {
 		return nil, nil, false, err
 	}
-	r, err = scanRetest(tx.QueryRowContext(ctx, `INSERT INTO finding_retests(finding_id,conversation_id,notes,snapshot) VALUES ($1,$2,$3,$4) RETURNING `+retestCols,
-		findingID, c.ID, strings.TrimSpace(notes), snapshot))
+	r, err = scanRetest(tx.QueryRowContext(ctx, `INSERT INTO finding_retests(finding_id,conversation_id,notes,snapshot,origin) VALUES ($1,$2,$3,$4,$5) RETURNING `+retestCols,
+		findingID, c.ID, strings.TrimSpace(notes), snapshot, origin))
 	if err != nil {
 		return nil, nil, false, err
 	}
@@ -139,7 +156,18 @@ func (d *DB) CreateFindingRetest(ctx context.Context, findingID int64, notes str
 	return r, &c, true, nil
 }
 
+var retestTitles = map[string]string{RetestManual: "Retest", RetestSecondCheck: "Second check"}
+
 func (r *FindingRetest) InitialMessage() string {
+	if r.Origin == RetestSecondCheck {
+		return fmt.Sprintf("Second check of vulnerability #%d, which was just reported and which nobody has confirmed. First call get_finding_retest_context. "+
+			"Your job is to find out whether the claim is true, not to confirm it: the report is another agent's claim, so look for the benign explanation first. "+
+			"Repeat the decisive step yourself, and repeat it once more with a control that should behave differently if the claim is true. "+
+			"Then call record_finding_retest_result with verdict reproduced (you observed the claimed effect and the control ruled out the benign explanation), "+
+			"not_reproduced (you ran the decisive step under the same preconditions and the claimed effect did not occur), or inconclusive (anything else, "+
+			"including a target you cannot reach, a missing login, or an approval that was not given). There is no verdict fixed here. "+
+			"In evidence quote, word for word, the lines of output you rely on. Stay minimal: no scanning, no other weakness, and no step more harmful than the report's own.", r.FindingID)
+	}
 	msg := fmt.Sprintf("Please retest vulnerability #%d. First call get_finding_retest_context to read the original evidence and constraints associated with this conversation, then perform targeted verification, and finally call record_finding_retest_result to save the conclusion.", r.FindingID)
 	if r.Notes != "" {
 		msg += "\n\nAdditional notes for this retest:\n" + r.Notes
@@ -197,8 +225,19 @@ func (d *DB) StartFindingRetest(ctx context.Context, id int64) (bool, error) {
 // RecordFindingRetestResult never accepts a finding ID: ownership comes from the
 // runtime conversation. Identical retries are safe; a second verdict is refused.
 func (d *DB) RecordFindingRetestResult(ctx context.Context, conversationID int64, verdict, summary, evidence string) error {
-	if verdict != "reproduced" && verdict != "fixed" && verdict != "inconclusive" {
-		return errors.New("verdict must be reproduced / fixed / inconclusive")
+	var origin, status string
+	err := d.QueryRowContext(ctx, `SELECT origin,status FROM finding_retests WHERE conversation_id=$1`, conversationID).Scan(&origin, &status)
+	if errors.Is(err, sql.ErrNoRows) || err == nil && status != "running" {
+		return ErrRetestNotRunning
+	}
+	if err != nil {
+		return err
+	}
+	switch {
+	case verdict == "reproduced" || verdict == "inconclusive":
+	case verdict == "fixed" && origin == RetestManual, verdict == "not_reproduced" && origin == RetestSecondCheck:
+	default:
+		return verdictError(verdict, origin)
 	}
 	summary, evidence = strings.TrimSpace(summary), strings.TrimSpace(evidence)
 	if summary == "" || evidence == "" {
@@ -207,8 +246,17 @@ func (d *DB) RecordFindingRetestResult(ctx context.Context, conversationID int64
 	if len(summary) > 16000 || len(evidence) > 128000 {
 		return errors.New("retest conclusion is too long (summary ≤ 16KB, evidence ≤ 128KB)")
 	}
-	res, err := d.ExecContext(ctx, `UPDATE finding_retests SET verdict=$2,summary=$3,evidence=$4
-	WHERE conversation_id=$1 AND status='running' AND (verdict='' OR (verdict=$2 AND summary=$3 AND evidence=$4))`, conversationID, verdict, summary, evidence)
+	// A verdict that changes what the finding is worth has to rest on something this
+	// session observed. inconclusive changes nothing and needs no observation.
+	tied, err := conversationObserved(d, conversationID, EvidenceLines(evidence))
+	if err != nil {
+		return err
+	}
+	if !tied && verdict != "inconclusive" {
+		return errUnprovenVerdict
+	}
+	res, err := d.ExecContext(ctx, `UPDATE finding_retests SET verdict=$2,summary=$3,evidence=$4,evidence_tied=$5
+	WHERE conversation_id=$1 AND status='running' AND (verdict='' OR (verdict=$2 AND summary=$3 AND evidence=$4))`, conversationID, verdict, summary, evidence, tied)
 	if err != nil {
 		return err
 	}
@@ -242,29 +290,39 @@ func (d *DB) FinishFindingRetest(id int64, status, reason string) error {
 		return err
 	}
 	var finalStatus, verdict, summary string
+	var tied bool
 	err = tx.QueryRow(`UPDATE finding_retests SET
 	status=CASE WHEN $2='completed' AND verdict='' THEN 'failed' ELSE $2 END,
 	error=CASE WHEN $2='completed' AND verdict='' THEN 'Agent did not save the retest conclusion; please review the conversation and retest again' ELSE $3 END,
-	finished_at=now() WHERE id=$1 AND status IN ('pending','running') RETURNING status,verdict,summary`, id, status, reason).Scan(&finalStatus, &verdict, &summary)
+	finished_at=now() WHERE id=$1 AND status IN ('pending','running') RETURNING status,verdict,summary,evidence_tied`, id, status, reason).Scan(&finalStatus, &verdict, &summary, &tied)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil // A replay must not overwrite a later manual triage decision.
 	}
 	if err != nil {
 		return err
 	}
-	// A completed reproduced/fixed retest is an independent proof: it upgrades the
-	// machine verification state, but only from unverified / not_assessed / blocked.
-	// A verified finding keeps its POE level and note. An inconclusive, failed or
-	// stopped retest never downgrades anything; its verdict stays in finding_retests.
-	// The human disposition (status) is not touched here.
-	if finalStatus == "completed" && (verdict == "reproduced" || verdict == "fixed") {
-		note := fmt.Sprintf("retest #%d: %s — %s", id, verdict, truncateRunes(summary, retestNoteSummaryRunes))
+	// A verdict counts only when its evidence quotes what this session observed
+	// (RecordFindingRetestResult refuses the others). reproduced is an independent
+	// proof and upgrades the machine verification state, but only from unverified /
+	// not_assessed / blocked: a verified finding keeps its POE level and note.
+	// not_reproduced takes a verified state back, because the second check exists to
+	// catch a claim that does not hold. fixed proves nothing about the original claim.
+	// An inconclusive, failed or stopped retest never changes anything; its verdict
+	// stays in finding_retests. The human disposition (status) is not touched here.
+	note := fmt.Sprintf("retest #%d: %s — %s", id, verdict, truncateRunes(summary, retestNoteSummaryRunes))
+	if finalStatus == "completed" && tied && verdict == "reproduced" {
 		if _, err := tx.Exec(`UPDATE findings SET verification_status='verified', verification_note=$2
 			WHERE id=$1 AND verification_status IN ('unverified','not_assessed','blocked')`, findingID, note); err != nil {
 			return err
 		}
 	}
-	if finalStatus == "completed" && verdict == "fixed" {
+	if finalStatus == "completed" && tied && verdict == "not_reproduced" {
+		if _, err := tx.Exec(`UPDATE findings SET verification_status='unverified', verification_note=$2
+			WHERE id=$1 AND verification_status IN ('verified','unverified','not_assessed','blocked')`, findingID, note); err != nil {
+			return err
+		}
+	}
+	if finalStatus == "completed" && tied && verdict == "fixed" {
 		// Go through the notifying version, sharing the same semantics as a
 		// manual status change on the details page.
 		//

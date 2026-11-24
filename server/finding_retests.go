@@ -88,35 +88,8 @@ func (s *Server) startFindingRetest(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 404, "finding not found")
 		return
 	}
-	a, err := pg.GetAgentByKey(db.FindingRetestAgentKey)
-	if err != nil {
-		writeErr(w, 500, err.Error())
-		return
-	}
-	if a == nil || !a.Enabled {
-		writeErr(w, 409, "the vulnerability retest agent does not exist or is not enabled; configure retester under Agent management")
-		return
-	}
-	for _, key := range []string{"get_finding_retest_context", "record_finding_retest_result"} {
-		t, err := pg.GetTool(key)
-		if err != nil {
-			writeErr(w, 500, err.Error())
-			return
-		}
-		if t == nil || !t.Enabled || !slices.Contains(t.Agents, a.Key) {
-			writeErr(w, 409, "enable and bind the tool for the retest agent: "+key)
-			return
-		}
-	}
-	if s.resolveChatAgent(&db.Conversation{AgentKey: a.Key}) == nil {
-		writeErr(w, 503, s.chatUnavailableReason())
-		return
-	}
-	if s.ctx.Err() != nil {
-		writeErr(w, 503, "server is shutting down")
-		return
-	}
-	if s.refuseWhenHalted(w) {
+	if code, reason := s.retestUnavailable(); code != 0 {
+		writeErr(w, code, reason)
 		return
 	}
 	retest, conv, created, err := pg.CreateFindingRetest(r.Context(), id, req.Notes)
@@ -129,17 +102,53 @@ func (s *Server) startFindingRetest(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if created {
-		busyKey := s.convBusyKey(conv.ID)
-		s.chatMu.Lock()
-		s.chatBusy[busyKey] = true
-		s.chatMu.Unlock()
-		s.runConversation(conv, retest.InitialMessage(), busyKey)
+		s.runRetest(retest, conv)
 	}
 	code := http.StatusOK
 	if created {
 		code = http.StatusAccepted
 	}
 	writeJSON(w, code, map[string]any{"retest": retest, "created": created})
+}
+
+// retestUnavailable says why no retest can start now: an HTTP status and the reason,
+// 0 when one can.
+func (s *Server) retestUnavailable() (int, string) {
+	a, err := s.m.pg.GetAgentByKey(db.FindingRetestAgentKey)
+	if err != nil {
+		return 500, err.Error()
+	}
+	if a == nil || !a.Enabled {
+		return 409, "the vulnerability retest agent does not exist or is not enabled; configure retester under Agent management"
+	}
+	for _, key := range []string{"get_finding_retest_context", "record_finding_retest_result"} {
+		t, err := s.m.pg.GetTool(key)
+		if err != nil {
+			return 500, err.Error()
+		}
+		if t == nil || !t.Enabled || !slices.Contains(t.Agents, a.Key) {
+			return 409, "enable and bind the tool for the retest agent: " + key
+		}
+	}
+	if s.resolveChatAgent(&db.Conversation{AgentKey: a.Key}) == nil {
+		return 503, s.chatUnavailableReason()
+	}
+	if s.ctx.Err() != nil {
+		return 503, "server is shutting down"
+	}
+	if s.halted() {
+		return http.StatusLocked, emergencyStopMessage
+	}
+	return 0, ""
+}
+
+// runRetest starts the session of a retest that was just created.
+func (s *Server) runRetest(retest *db.FindingRetest, conv *db.Conversation) {
+	busyKey := s.convBusyKey(conv.ID)
+	s.chatMu.Lock()
+	s.chatBusy[busyKey] = true
+	s.chatMu.Unlock()
+	s.runConversation(conv, retest.InitialMessage(), busyKey)
 }
 
 // Both tools derive the finding from server-owned conversation context. Tool
@@ -172,9 +181,9 @@ func (s *Server) findingRetestTools() []actool.CoreTool {
 			}),
 		wrTool("record_finding_retest_result", "Save the single conclusion for the current retest session; the original vulnerability evidence and report stay unchanged. When the session ends successfully with a fixed verdict, the system automatically sets the vulnerability status to Fixed; other verdicts keep the original status. Evidence from this actual check is required; when it cannot be confirmed, state the blocking reason.",
 			objSchema(map[string]any{
-				"verdict":  map[string]any{"type": "string", "enum": []string{"reproduced", "fixed", "inconclusive"}},
+				"verdict":  map[string]any{"type": "string", "enum": []string{"reproduced", "fixed", "not_reproduced", "inconclusive"}, "description": "fixed: manual retests only; not_reproduced: second checks only"},
 				"summary":  strParam("summary of this retest conclusion"),
-				"evidence": strParam("Markdown: actual steps, observations, comparisons, and basis for the conclusion of this run; if unconfirmable, list what was checked and the blocking reason"),
+				"evidence": strParam("Markdown: actual steps, observations, comparisons, and basis for the conclusion of this run. Quote the decisive output word for word, each quote on its own line: the server checks at least one quoted line (12+ characters) against this session's tool output and refuses the verdict otherwise. If unconfirmable (inconclusive), list what was checked and the blocking reason"),
 			}, "verdict", "summary", "evidence"), func(ctx context.Context, in json.RawMessage) (actool.Result, error) {
 				var a struct {
 					Verdict  string `json:"verdict"`
@@ -199,6 +208,18 @@ func (s *Server) seedFindingRetester() error {
 		schema, _ := json.Marshal(t.InputSchema())
 		bindings, _ := json.Marshal([]string{db.FindingRetestAgentKey})
 		if err := s.m.pg.SeedTool(t.Name(), t.Description(), schema, bindings); err != nil {
+			return err
+		}
+	}
+	// SeedTool is first-insert only: existing databases learn the new verdict and the
+	// quoting rule here. A schema an operator edited keeps everything else.
+	for _, t := range s.findingRetestTools() {
+		if t.Name() != "record_finding_retest_result" {
+			continue
+		}
+		raw, _ := json.Marshal(t.InputSchema())
+		if _, err := s.m.pg.Exec(`UPDATE tools SET schema=jsonb_set(schema,'{properties}',COALESCE(schema->'properties','{}'::jsonb) || ($2::jsonb->'properties'),true),updated_at=now()
+WHERE key=$1 AND system AND NOT (COALESCE(schema->'properties'->'verdict'->'enum','[]'::jsonb) ? 'not_reproduced')`, t.Name(), string(raw)); err != nil {
 			return err
 		}
 	}

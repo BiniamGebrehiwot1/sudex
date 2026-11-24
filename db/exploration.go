@@ -1768,9 +1768,11 @@ FROM activity WHERE exploration_id=$1 AND id>$2 ORDER BY id LIMIT $3`, s.expID, 
 	return out, cursor, rows.Err()
 }
 
-// ActivityContainingEvidence returns the newest activity recorded for nodeID
+// ActivityContainingEvidence returns the newest tool result recorded for nodeID
 // whose summary or full detail contains one of the given evidence lines (#124
-// row 1). ok is false when no recorded activity carries any of them. The match
+// row 1). ok is false when none carries any of them. What the agent wrote (its
+// calls, text and reasoning) and what the platform echoes back never counts: the
+// call that makes a claim is recorded too, and would vouch for itself. The match
 // is literal and case-sensitive: evidence has to quote the recorded output, not
 // paraphrase it. Callers pass only substantive lines, so a command name alone
 // cannot tie a claim to an activity. The activity's timestamp bounds the search
@@ -1782,11 +1784,11 @@ func (s *ExplorationStore) ActivityContainingEvidence(nodeID int64, lines []stri
 	// One query across all lines: the newest matching activity wins, not the
 	// newest match for whichever line came first.
 	err = s.db.QueryRow(`SELECT id, created_at FROM activity a
-WHERE exploration_id=$1 AND node_id=$2
+WHERE exploration_id=$1 AND node_id=$2 AND `+observedActivity("$4", "$5")+`
   AND EXISTS (SELECT 1 FROM unnest($3::text[]) AS line
               WHERE strpos(COALESCE(a.detail,''), line) > 0
                  OR strpos(COALESCE(a.summary,''), line) > 0)
-ORDER BY id DESC LIMIT 1`, s.expID, nodeID, lines).Scan(&id, &createdAt)
+ORDER BY id DESC LIMIT 1`, s.expID, nodeID, lines, echoTools, platformBlockPrefix).Scan(&id, &createdAt)
 	if err == sql.ErrNoRows {
 		return 0, time.Time{}, false, nil
 	}

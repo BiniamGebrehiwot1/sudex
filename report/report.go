@@ -82,7 +82,7 @@ func Markdown(in Input) string {
 
 	// summary
 	fmt.Fprintf(&b, "## Summary\n\n")
-	var fs []findingView // written up
+	var fs, leads []findingView // written up; leads are those nothing recorded supports
 	var listed, excluded []findingState
 	for _, n := range in.Findings {
 		v := parseFinding(n)
@@ -91,14 +91,23 @@ func Markdown(in Input) string {
 			excluded = append(excluded, st)
 		} else {
 			listed = append(listed, st)
-			fs = append(fs, v)
+			// A human who confirmed a finding answers for it; the write-up still says
+			// that no evidence was recorded.
+			if v.Q.unproven() && st != db.FindingConfirmed {
+				leads = append(leads, v)
+			} else {
+				fs = append(fs, v)
+			}
 		}
 	}
-	fmt.Fprintf(&b, "- Findings: **%d**", len(fs))
-	if len(fs) > 0 {
+	fmt.Fprintf(&b, "- Findings: **%d**", len(fs)+len(leads))
+	if len(listed) > 0 {
 		fmt.Fprintf(&b, " (%s)", statusBreakdown(listed))
 	}
 	b.WriteString("\n")
+	if len(leads) > 0 {
+		fmt.Fprintf(&b, "- Of these **%d** unproven: reported without any recorded evidence, listed separately\n", len(leads))
+	}
 	if len(excluded) > 0 {
 		fmt.Fprintf(&b, "- Excluded by triage, not listed below: %s\n", statusBreakdown(excluded))
 	}
@@ -124,24 +133,16 @@ func Markdown(in Input) string {
 
 	// findings
 	fmt.Fprintf(&b, "## Findings\n\n")
-	if len(fs) == 0 {
+	if len(fs) == 0 && len(leads) > 0 {
+		b.WriteString("_No proven findings._\n\n")
+	} else if len(fs) == 0 {
 		b.WriteString("_No findings to report._\n\n")
 	} else {
-		sort.SliceStable(fs, func(i, j int) bool { return severityRank(fs[i].Severity) < severityRank(fs[j].Severity) })
-		for i, f := range fs {
-			fmt.Fprintf(&b, "### %d. [%s] %s\n\n", i+1, strings.ToUpper(nz(f.Severity, "info")), nz(f.Name, nz(f.VulnClass, "Uncategorized")))
-			fmt.Fprintf(&b, "%s\n\n", nz(f.Summary, ""))
-			fmt.Fprintf(&b, "- **Status**: %s\n", f.Q.state().label())
-			b.WriteString(qualityBullets(f.Q, true)) // honest proof strength, including its gaps
-			if f.PoC != "" {
-				fmt.Fprintf(&b, "**PoC / Evidence:**\n\n```\n%s\n```\n\n", f.PoC)
-			}
-			b.WriteString(qualityNarrative(f.Q)) // why it holds / what failed, only when written
-			// The same warning, from the same helper, that the findings export prints: a
-			// report written against older evidence is stale on both surfaces or on neither.
-			b.WriteString(staleReportNotice(f.Q.ReportStale()))
-			b.WriteString(detailedReport(f.Q.Report, "**Detailed report:**"))
-		}
+		writeFindings(&b, fs, 1)
+	}
+	if len(leads) > 0 {
+		b.WriteString("## Unproven\n\nThese were reported without captured traffic, recorded tool output or a successful retest behind them. Treat them as leads to check, not as vulnerabilities.\n\n")
+		writeFindings(&b, leads, len(fs)+1)
 	}
 
 	if c := in.Coverage; c != nil {
@@ -161,6 +162,25 @@ func Markdown(in Input) string {
 	}
 
 	return b.String()
+}
+
+// writeFindings renders findings, the most severe first, numbered from first.
+func writeFindings(b *strings.Builder, fs []findingView, first int) {
+	sort.SliceStable(fs, func(i, j int) bool { return severityRank(fs[i].Severity) < severityRank(fs[j].Severity) })
+	for i, f := range fs {
+		fmt.Fprintf(b, "### %d. [%s] %s\n\n", first+i, strings.ToUpper(nz(f.Severity, "info")), nz(f.Name, nz(f.VulnClass, "Uncategorized")))
+		fmt.Fprintf(b, "%s\n\n", nz(f.Summary, ""))
+		fmt.Fprintf(b, "- **Status**: %s\n", f.Q.state().label())
+		b.WriteString(qualityBullets(f.Q, true)) // honest proof strength, including its gaps
+		if f.PoC != "" {
+			fmt.Fprintf(b, "**PoC / Evidence:**\n\n```\n%s\n```\n\n", f.PoC)
+		}
+		b.WriteString(qualityNarrative(f.Q)) // why it holds / what failed, only when written
+		// The same warning, from the same helper, that the findings export prints: a
+		// report written against older evidence is stale on both surfaces or on neither.
+		b.WriteString(staleReportNotice(f.Q.ReportStale()))
+		b.WriteString(detailedReport(f.Q.Report, "**Detailed report:**"))
+	}
 }
 
 func nz(s, d string) string {

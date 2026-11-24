@@ -1566,6 +1566,16 @@ func (t *ToolSet) addFinding() actool.CoreTool {
 			}
 		}
 		input := db.RecordFindingInput{TaskID: t.taskID, ExplorationID: t.ts.ID(), IntentID: pid(a.IntentID), VulnClass: a.VulnClass, Name: a.Name, Severity: a.Severity, Summary: a.Summary, Evidence: a.Evidence, Worker: t.worker, AssetIDs: pidList(a.AssetIDs), Counterevidence: a.Counterevidence, ConfidenceRationale: a.ConfidenceRationale}
+		// What the evidence text is worth is decided here, from recorded tool output,
+		// not from what the agent says about it. A read error leaves it unverified.
+		input.EvidenceOrigin = db.EvidenceOriginUnverified
+		evidenceIntent := input.IntentID
+		if evidenceIntent <= 0 {
+			evidenceIntent = t.ownerNode
+		}
+		if id, _, ok, err := t.ts.ActivityContainingEvidence(evidenceIntent, db.EvidenceLines(a.Evidence)); err == nil && ok {
+			input.EvidenceOrigin, input.EvidenceActivityID = db.EvidenceOriginRecorded, id
+		}
 		var recorded *db.RecordedFinding
 		if t.findingRecorder != nil {
 			recorded, err = t.findingRecorder.Record(ctx, input, refs)
@@ -1596,7 +1606,21 @@ func (t *ToolSet) addFinding() actool.CoreTool {
 			*db.RecordedFinding
 			EvidenceStatus string `json:"evidence_status"`
 			EvidenceNote   string `json:"evidence_note,omitempty"`
+			Proof          string `json:"proof"`
+			ProofNote      string `json:"proof_note,omitempty"`
 		}{RecordedFinding: recorded, EvidenceStatus: "bound"}
+		proofs := 0
+		for _, b := range recorded.Traffic.Bindings {
+			if b.Role == "proof" || b.Role == "verification" {
+				proofs++
+			}
+		}
+		if result.Proof = db.FindingProof(proofs, false, input.EvidenceOrigin); result.Proof == db.ProofNone {
+			result.ProofNote = "UNPROVEN: the evidence quotes no line of this intent's tool output and no proof traffic is bound, so the finding is shown as unproven. Bind the proving traffic with bind_finding_traffic (role proof). Do not create the finding again."
+		}
+		if recorded.SimilarTo > 0 {
+			result.ProofNote = strings.TrimSpace(result.ProofNote + fmt.Sprintf(" POSSIBLE DUPLICATE of finding %d (%s). If it is the same defect, do not report it further and add what is new to that finding; a different parameter, entry point or privilege level is a defect of its own.", recorded.SimilarTo, recorded.SimilarReason))
+		}
 		if len(recorded.Traffic.Bindings) == 0 {
 			result.EvidenceStatus = "not_bound"
 			result.EvidenceNote = "Finding saved without bound traffic (recorded and visible, but cannot close a goal via prove_goal until verified traffic matching its asset is bound). Bind verified HTTP traffic via bind_finding_traffic or the findings page; for non-HTTP goals, prove the goal with an observed tool_output fact. Do not create the finding again."

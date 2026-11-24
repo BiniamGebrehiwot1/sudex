@@ -476,3 +476,71 @@ func TestFactProvenancePrefersCapturedTraffic(t *testing.T) {
 		t.Fatalf("captured fact proved the goal or gave the wrong refusal: %q", res.Flatten())
 	}
 }
+
+// A claim cannot vouch for itself: the call that makes it, what the agent said or
+// thought, and the platform's own replies are recorded activity too, and none of
+// them is an observation of the target.
+func TestFactProvenanceIgnoresTheAgentsOwnWords(t *testing.T) {
+	const claim = "root password hash found in /etc/shadow"
+	for name, a := range map[string]db.Activity{
+		"the claiming call":     {Kind: "tool_use", Tool: "record_fact", Detail: `{"evidence":"` + claim + `"}`},
+		"a command it wrote":    {Kind: "tool_use", Tool: "Bash", Detail: `{"command":"# ` + claim + `"}`},
+		"text":                  {Kind: "text", Detail: claim},
+		"thinking":              {Kind: "thinking", Detail: claim},
+		"a listing of facts":    {Kind: "tool_result", Tool: "list_facts", Detail: claim},
+		"a finding's own reply": {Kind: "tool_result", Tool: "report_finding", Detail: claim},
+		"a platform block":      {Kind: "tool_result", Tool: "Bash", IsError: true, Detail: "[sudex platform control, not target defense] " + claim},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := guardTaskStore(t)
+			intent := addGuardNode(t, s, db.KindIntent, map[string]any{"text": "look"}, "running")
+			a.NodeID = &intent
+			if _, err := s.AppendActivity(a); err != nil {
+				t.Fatal(err)
+			}
+			tsx := NewToolSet(s, "worker-9")
+			tsx.SetOwnerNode(intent)
+			if status, _, _, _ := tsx.factProvenance(factSourceToolOutput, claim, intent); status != factProvenanceUnverified {
+				t.Fatalf("provenance = %s, want %s", status, factProvenanceUnverified)
+			}
+		})
+	}
+}
+
+// report_finding decides from recorded tool output what the evidence is worth, tells
+// the agent, and warns about a likely duplicate without refusing it.
+func TestReportFindingStatesItsProof(t *testing.T) {
+	s := guardTaskStore(t)
+	intent := addGuardNode(t, s, db.KindIntent, map[string]any{"text": "test search"}, "running")
+	const output = "You have an error in your SQL syntax near '1''"
+	if _, err := s.AppendActivity(db.Activity{NodeID: &intent, Kind: "tool_result", Tool: "Bash", Detail: output}); err != nil {
+		t.Fatal(err)
+	}
+	host := "proof-" + strconv.FormatInt(intent, 10) + ".test"
+	tsx := NewToolSet(s, "worker-9")
+	tsx.SetOwnerNode(intent)
+	report := func(name, evidence string) string {
+		t.Helper()
+		in, _ := json.Marshal(map[string]any{"vulnclass": "sqli", "name": name, "severity": "high", "summary": "https://" + host + "/search?q=1", "evidence": evidence})
+		res := callGuardTool(t, tsx.addFinding(), string(in))
+		if res.IsError {
+			t.Fatal(res.Flatten())
+		}
+		return res.Flatten()
+	}
+	// The call itself is recorded before it runs, with the claim's own text in it.
+	const claim = "the database answered with an error, so it is injectable"
+	if _, err := s.AppendActivity(db.Activity{NodeID: &intent, Kind: "tool_use", Tool: "report_finding", Detail: `{"evidence":"` + claim + `"}`}); err != nil {
+		t.Fatal(err)
+	}
+	if out := report("SQL injection in search", claim); !strings.Contains(out, `"proof":"none"`) || !strings.Contains(out, "UNPROVEN") || strings.Contains(out, "POSSIBLE DUPLICATE") {
+		t.Fatalf("a claim without an observation: %s", out)
+	}
+	out := report("Error-based SQLi", "response body:\n"+output)
+	if !strings.Contains(out, `"proof":"output"`) || strings.Contains(out, "UNPROVEN") {
+		t.Fatalf("a quoted observation: %s", out)
+	}
+	if !strings.HasPrefix(out, "finding recorded: ") || !strings.Contains(out, "POSSIBLE DUPLICATE") || !strings.Contains(out, `"possible_duplicate_of"`) {
+		t.Fatalf("the likely duplicate was not flagged: %s", out)
+	}
+}

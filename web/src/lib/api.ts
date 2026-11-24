@@ -56,6 +56,7 @@ import type {
   InterceptDetail,
   InterceptPending,
   EmergencyStop,
+  SecondCheck,
   TargetExemption,
   TargetExemptions,
   TargetPin,
@@ -138,10 +139,14 @@ function getToken(): string | null {
 // failures apart.
 export class ApiError extends Error {
   status: number;
-  constructor(message: string, status: number) {
+  code?: string; // machine-readable reason, when the server gives one
+  unproven?: number; // code "unproven": how many findings lack recorded evidence
+  constructor(message: string, status: number, code?: string, unproven?: number) {
     super(message);
     this.name = "ApiError";
     this.status = status;
+    this.code = code;
+    this.unproven = unproven;
   }
 }
 
@@ -167,15 +172,19 @@ export async function http<T>(path: string, init?: RequestInit): Promise<T> {
   if (!r.ok) {
     const fallback = `${init?.method ?? "GET"} ${path}: ${r.status}`;
     let message = fallback;
+    let code: string | undefined;
+    let unproven: number | undefined;
     try {
-      const payload = (await r.json()) as { error?: unknown };
+      const payload = (await r.json()) as { error?: unknown; code?: unknown; unproven?: unknown };
+      if (typeof payload.code === "string") code = payload.code;
+      if (Array.isArray(payload.unproven)) unproven = payload.unproven.length;
       if (typeof payload.error === "string" && payload.error.trim()) {
         message = payload.error.trim();
       }
     } catch {
       // Keep the status-based fallback for empty or non-JSON error responses.
     }
-    throw new ApiError(message, r.status);
+    throw new ApiError(message, r.status, code, unproven);
   }
   if (r.status === 204) return undefined as T;
   return r.json();
@@ -760,15 +769,22 @@ export const api = {
   },
   // Vulnerability lineage: the subgraph (nodes + edges) from the vulnerability node back to the task's initial node.
   findingLineage: (id: string) => get<{ nodes: TaskNode[]; edges: Edge[] }>(`/exploration/findings/${id}/lineage`),
-  setFindingStatus: (id: string, status: FindingStatus) => patch<Finding>(`/exploration/findings/${id}`, { status }),
+  // Change a status through components/unproven-confirm, which asks before confirming
+  // a finding without recorded evidence (the server answers 409, code "unproven").
+  setFindingStatus: (id: string, status: FindingStatus, acceptUnproven = false) =>
+    patch<Finding>(`/exploration/findings/${id}`, { status, ...(acceptUnproven ? { accept_unproven: true } : {}) }),
+  dismissFindingSimilarity: (id: string) => patch<Finding>(`/exploration/findings/${id}`, { similar_dismissed: true }),
+  secondCheck: () => get<SecondCheck>("/second-check"),
+  setSecondCheck: (input: Pick<SecondCheck, "enabled" | "severities" | "daily_limit">) =>
+    put<SecondCheck>("/second-check", input),
   setFindingReportState: (id: string, report_state: FindingReportState) =>
     patch<Finding>(`/exploration/findings/${id}`, { report_state }),
   // Bulk triage: one transaction server-side, with a per-id result. Unknown ids
   // come back as found=false instead of failing the whole batch.
-  bulkSetFindingStatus: (ids: string[], status: FindingStatus) =>
+  bulkSetFindingStatus: (ids: string[], status: FindingStatus, acceptUnproven = false) =>
     post<{ updated: number; missing: number; results: { id: number; found: boolean; changed: boolean }[] }>(
       "/exploration/findings/bulk-status",
-      { ids: ids.map(Number), status },
+      { ids: ids.map(Number), status, ...(acceptUnproven ? { accept_unproven: true } : {}) },
     ),
   bulkSetFindingReportState: (ids: string[], report_state: FindingReportState) =>
     post<{ updated: number; missing: number; results: { id: number; found: boolean; changed: boolean }[] }>(

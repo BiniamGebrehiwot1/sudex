@@ -260,6 +260,11 @@ worker remains confined to the intent it claimed.
   not seen, so keep an egress firewall around the server for hard enforcement. Conversations are
   ungated unless created with `target_gate`. Coverage rows are separate: they define what test
   coverage is measured against and limit nothing.
+- **Proof before trust**: a finding is *Unproven* until captured traffic is bound, its evidence quotes
+  recorded tool output, or a retest reproduces it with output of its own; an agent's word counts for
+  nothing. Reports list unproven findings apart. An optional second check (System settings, off by
+  default, with a daily limit) has an independent session try to reproduce each serious new finding,
+  and likely duplicates are flagged.
 - **Emergency stop**: *Stop everything* in the header pauses every task, ends every chat turn, kills
   the agent processes (when they run under their own user) and blocks new work, across restarts,
   until it is released. Releasing it resumes nothing by itself.

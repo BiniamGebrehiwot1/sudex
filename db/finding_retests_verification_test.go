@@ -18,7 +18,8 @@ func runRetest(t *testing.T, d *DB, fid int64, verdict, summary, finish string) 
 		t.Fatalf("start retest: ok=%v err=%v", ok, err)
 	}
 	if verdict != "" {
-		if err := d.RecordFindingRetestResult(ctx, c.ID, verdict, summary, "retest evidence"); err != nil {
+		observe(t, d, c.ID)
+		if err := d.RecordFindingRetestResult(ctx, c.ID, verdict, summary, observed); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -46,11 +47,13 @@ func TestRetestReproducedVerifiesUnverifiedFinding(t *testing.T) {
 	}
 }
 
-func TestRetestFixedVerifiesAndKeepsFixedStatus(t *testing.T) {
+// A fixed verdict closes the finding; it says nothing about whether the claim was ever
+// proven, so it does not verify it.
+func TestRetestFixedSetsStatusAndProvesNothing(t *testing.T) {
 	d, fid := retestDB(t)
 	runRetest(t, d, fid, "fixed", "payload now rejected, control still works", "completed")
 	status, _, note := verificationOf(t, d, fid)
-	if status != VerificationVerified || !strings.Contains(note, "retest") || !strings.Contains(note, "fixed") {
+	if status != VerificationUnverified || note != "" {
 		t.Fatalf("verification after fixed: status=%s note=%q", status, note)
 	}
 	f, err := d.GetFinding(fid)

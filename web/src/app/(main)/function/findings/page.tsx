@@ -16,6 +16,7 @@ import { toast } from "sonner";
 import { FindingRetestDialog } from "@/components/finding-retest-dialog";
 import { StatusBadge } from "@/components/status-badge";
 import { TablePagination } from "@/components/table-pagination";
+import { bulkSetFindingStatus, setFindingStatus, UnprovenCancelled } from "@/components/unproven-confirm";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -723,7 +724,7 @@ export default function FindingsPage() {
       const prev = f.status;
       setFindings((cur) => cur.map((x) => (isSameFinding(x, f) ? { ...x, status: next } : x)));
       try {
-        await api.setFindingStatus(f.finding_id, next);
+        await setFindingStatus(f.finding_id, next);
         toast.success(t('Marked as "{label}"', { label: statusMeta("finding", next).label }));
         // refresh stat cards (pending count) and drop the row if it no longer matches the status filter
         api
@@ -740,7 +741,7 @@ export default function FindingsPage() {
         refreshAfterMutation(f);
       } catch (e) {
         setFindings((cur) => cur.map((x) => (isSameFinding(x, f) ? { ...x, status: prev } : x)));
-        toast.error(t("Update failed: {error}", { error: (e as Error).message }));
+        if (!(e instanceof UnprovenCancelled)) toast.error(t("Update failed: {error}", { error: (e as Error).message }));
       }
     },
     [refreshAfterMutation, setFindings, status, company],
@@ -781,7 +782,7 @@ export default function FindingsPage() {
       if (selectedIds.size === 0 || bulkBusy) return;
       setBulkBusy(true);
       try {
-        const r = await api.bulkSetFindingStatus([...selectedIds], next);
+        const r = await bulkSetFindingStatus([...selectedIds], next);
         setSelectedIds(new Set());
         const label = statusMeta("finding", next).label;
         toast.success(t('Marked {count} findings as "{label}"', { count: r.updated, label }));
@@ -794,7 +795,8 @@ export default function FindingsPage() {
             // The list reload remains valid even if the aggregate refresh fails.
           });
       } catch (e) {
-        toast.error(t("Bulk update failed: {error}", { error: (e as Error).message }));
+        if (!(e instanceof UnprovenCancelled))
+          toast.error(t("Bulk update failed: {error}", { error: (e as Error).message }));
       } finally {
         setBulkBusy(false);
       }

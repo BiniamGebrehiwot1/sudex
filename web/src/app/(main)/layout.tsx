@@ -5,6 +5,7 @@ import * as React from "react";
 
 import { AppSidebar } from "@/app/(main)/_components/sidebar/app-sidebar";
 import { EmergencyStopBanner, EmergencyStopProvider } from "@/components/emergency-stop";
+import { UnprovenConfirmHost } from "@/components/unproven-confirm";
 import { SidebarInset, SidebarProvider } from "@/components/ui/sidebar";
 import { auth } from "@/lib/auth";
 import { getClientCookie } from "@/lib/cookie.client";
@@ -90,6 +91,7 @@ export default function Layout({ children }: Readonly<{ children: ReactNode }>) 
       </SidebarInset>
       </div>
     </SidebarProvider>
+    <UnprovenConfirmHost />
     </EmergencyStopProvider>
   );
 }

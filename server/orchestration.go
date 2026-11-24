@@ -495,6 +495,16 @@ func (s *Server) toolUpdateFindingReport() actool.CoreTool {
 			// The report is saved above; verification only decides the status. A
 			// downgrade is recorded and reported, never used to drop the report.
 			status, note := s.assessFindingVerification(ctx, findingID, poe, a.EvidenceQuotes)
+			// A check that could not reproduce the finding outranks a quote: rewriting the
+			// report must not bring the verified state back.
+			if status == db.VerificationVerified {
+				f, err := s.m.pg.GetFinding(findingID)
+				if err != nil {
+					status, note = db.VerificationNotAssessed, "the independent check could not be read: "+err.Error()
+				} else if f != nil && f.CheckVerdict == "not_reproduced" {
+					status, note = db.VerificationUnverified, "an independent check could not reproduce it"
+				}
+			}
 			if err := s.m.pg.SetFindingVerification(findingID, status, poe, note); err != nil {
 				return actool.Errorf("report saved, but verification not recorded: " + err.Error()), nil
 			}

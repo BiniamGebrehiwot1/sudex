@@ -19,11 +19,14 @@ import type {
   Conversation,
   EmergencyStop,
   EvidenceBodyPreview,
+  Finding,
+  FindingProof,
   FindingRetest,
   FindingTraffic,
   FindingTrafficBinding,
   IntentAsset,
   ScopeRow,
+  SecondCheck,
   TargetExemption,
   TargetPin,
   Task,
@@ -81,6 +84,15 @@ const mockTargetPins: TargetPin[] = [
   },
 ];
 let mockTargetExemptions: TargetExemption[] = [{ host: "pypi.org", port: 443, note: "package index" }];
+let mockSecondCheck: SecondCheck = {
+  enabled: false,
+  severities: ["critical", "high"],
+  daily_limit: 10,
+  today: 0,
+  running: 0,
+};
+// Bound traffic proves; otherwise the fixture says.
+const mockProof = (f: Finding): FindingProof => f.proof ?? (mockTrafficCount(f.id) > 0 ? "traffic" : "none");
 let mockEmergencyStop: EmergencyStop = {
   active: false,
   tasks_paused: 0,
@@ -1599,6 +1611,10 @@ function route(m: string, path: string, seg: string[], q: URLSearchParams, b: Re
     if (m === "PUT") mockTargetExemptions = structuredClone(b.exemptions as TargetExemption[]);
     return { exemptions: structuredClone(mockTargetExemptions), derived: [{ host: "llm.demo.local", port: 443 }] };
   }
+  if (path === "/second-check") {
+    if (m === "PUT") mockSecondCheck = { ...mockSecondCheck, ...(b as Partial<SecondCheck>) };
+    return structuredClone(mockSecondCheck);
+  }
   if (path === "/emergency-stop" && m === "POST") {
     const running = mockTasks.filter((item) => item.status === "running" && !item.paused);
     for (const item of running) item.paused = true;
@@ -2199,6 +2215,9 @@ function route(m: string, path: string, seg: string[], q: URLSearchParams, b: Re
     const f = mockFindings.find((x) => x.id === seg[2]);
     if (!f) return {};
     if (m === "PATCH") {
+      if (b.status === "confirmed" && !b.accept_unproven && mockProof(f) === "none")
+        throw Object.assign(new Error("no recorded evidence"), { status: 409, code: "unproven", unproven: 1 });
+      if (b.similar_dismissed) f.similar_to = undefined;
       if (typeof b.status === "string") f.status = b.status as typeof f.status;
       if (typeof b.report_state === "string") f.report_state = b.report_state as typeof f.report_state;
       if (typeof b.severity === "string") f.severity = b.severity as typeof f.severity;
@@ -2217,6 +2236,7 @@ function route(m: string, path: string, seg: string[], q: URLSearchParams, b: Re
       ...f,
       finding_id: f.id,
       traffic_count: mockTrafficCount(f.id),
+      proof: mockProof(f),
       ...(inherited ? { inherited: true, source_task_id: f.task_id } : {}),
     };
   }
@@ -2228,6 +2248,7 @@ function route(m: string, path: string, seg: string[], q: URLSearchParams, b: Re
       report: undefined,
       finding_id: f.id,
       traffic_count: mockTrafficCount(f.id),
+      proof: mockProof(f),
     });
     if (task) {
       const owner = mockTasks.find((item) => item.id === task);

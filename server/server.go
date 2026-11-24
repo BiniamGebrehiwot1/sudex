@@ -290,6 +290,7 @@ func New(ctx context.Context, m *Manager, skillDir string, dataDir string, keyDi
 		// Vulnerability IM push delivery engine. Sits beside the Scheduler but independent: push latency demands (3s)
 		// differ from the triggers' business cadence, and neither's failures drag the other down — a stuck push must not affect agent triggers.
 		go newNotifier(s).Run(s.ctx)
+		go s.runSecondChecks(s.ctx)
 		logSink.SetDB(ctx, m.pg) // restore last 100 log rows and enable async persistence
 	}
 	// precedence: persisted DB config > env.
@@ -1079,6 +1080,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/intercept/task/{taskID}", s.interceptListTaskItems)
 	mux.HandleFunc("GET /api/intercept/tool-config", s.interceptGetToolConfig)
 	mux.HandleFunc("PUT /api/intercept/tool-config", s.interceptSetToolConfig)
+	mux.HandleFunc("GET /api/second-check", s.getSecondCheck)
+	mux.HandleFunc("PUT /api/second-check", s.putSecondCheck)
 	mux.HandleFunc("GET /api/emergency-stop", s.getEmergencyStop)
 	mux.HandleFunc("POST /api/emergency-stop", s.postEmergencyStop)
 	mux.HandleFunc("POST /api/emergency-stop/release", s.releaseEmergencyStop)
@@ -2647,14 +2650,33 @@ func (s *Server) patchFinding(w http.ResponseWriter, r *http.Request) {
 		Severity    *string `json:"severity"`
 		Name        *string `json:"name"`
 		VulnClass   *string `json:"vulnclass"`
+		// AcceptUnproven confirms a finding although nothing recorded supports it.
+		AcceptUnproven bool `json:"accept_unproven"`
+		// SimilarDismissed rules out the likeness to an earlier finding.
+		SimilarDismissed bool `json:"similar_dismissed"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 		writeErr(w, 400, "bad json: "+err.Error())
 		return
 	}
-	if body.Status == nil && body.ReportState == nil && body.Severity == nil && body.Name == nil && body.VulnClass == nil {
-		writeErr(w, 400, "nothing to update: provide status/severity/name/vulnclass/report_state")
+	if body.Status == nil && body.ReportState == nil && body.Severity == nil && body.Name == nil && body.VulnClass == nil && !body.SimilarDismissed {
+		writeErr(w, 400, "nothing to update: provide status/severity/name/vulnclass/report_state/similar_dismissed")
 		return
+	}
+	// Before any write: a refused request changes nothing.
+	if body.Status != nil && *body.Status == db.FindingConfirmed && !body.AcceptUnproven && s.refuseUnproven(w, r, []int64{id}) {
+		return
+	}
+	if body.SimilarDismissed {
+		n, err := s.m.pg.DismissFindingSimilarity(id)
+		if err != nil {
+			writeErr(w, 500, err.Error())
+			return
+		}
+		if n == 0 {
+			writeErr(w, 404, "finding not found")
+			return
+		}
 	}
 	if body.Status != nil {
 		if !db.ValidFindingStatus(*body.Status) {
@@ -2741,6 +2763,26 @@ func (s *Server) patchFinding(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, findingFromDB(f, s.resolveAssetIDs(f.AssetIDs)))
 }
 
+// refuseUnproven answers 409 when a finding nothing recorded supports is about to be
+// confirmed. The operator can insist (accept_unproven): they may have checked by hand.
+func (s *Server) refuseUnproven(w http.ResponseWriter, r *http.Request, ids []int64) bool {
+	unproven, err := s.m.pg.UnprovenFindings(r.Context(), ids)
+	if err != nil {
+		writeErr(w, 500, err.Error())
+		return true
+	}
+	if len(unproven) == 0 {
+		return false
+	}
+	out := make([]string, len(unproven))
+	for i, id := range unproven {
+		out[i] = i64s(id)
+	}
+	writeJSON(w, http.StatusConflict, map[string]any{"code": "unproven", "unproven": out,
+		"error": fmt.Sprintf("%d of %d findings have no captured traffic, recorded output or successful retest behind them; send accept_unproven to confirm anyway", len(unproven), len(ids))})
+	return true
+}
+
 // maxBulkFindingStatus caps one bulk status request. The UI acts on a page at a
 // time, so this is far above a normal selection and still bounds the work.
 const maxBulkFindingStatus = 500
@@ -2752,8 +2794,9 @@ const maxBulkFindingStatus = 500
 // the same transaction, so the per-task view stays in sync.
 func (s *Server) bulkPatchFindingStatus(w http.ResponseWriter, r *http.Request) {
 	var body struct {
-		IDs    []int64 `json:"ids"`
-		Status string  `json:"status"`
+		IDs            []int64 `json:"ids"`
+		Status         string  `json:"status"`
+		AcceptUnproven bool    `json:"accept_unproven"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 		writeErr(w, 400, "bad json: "+err.Error())
@@ -2766,6 +2809,9 @@ func (s *Server) bulkPatchFindingStatus(w http.ResponseWriter, r *http.Request) 
 	ids := normalizeFindingIDs(body.IDs, maxBulkFindingStatus)
 	if len(ids) == 0 {
 		writeErr(w, 400, "no finding ids")
+		return
+	}
+	if body.Status == db.FindingConfirmed && !body.AcceptUnproven && s.refuseUnproven(w, r, ids) {
 		return
 	}
 	results, err := s.m.pg.SetFindingStatusesWithNotify(r.Context(), ids, body.Status)

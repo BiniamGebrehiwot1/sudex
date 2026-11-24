@@ -608,6 +608,8 @@ export const findings: Finding[] = [
   },
   {
     id: "f-2",
+    similar_to: "f-1",
+    similar_reason: "same weakness (idor) on api.acme.com/v1/orders",
     assets: [assetRef(15)],
     vulnclass: "IDOR",
     severity: "high",

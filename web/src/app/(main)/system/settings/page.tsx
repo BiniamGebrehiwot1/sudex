@@ -6,6 +6,7 @@ import { CpuIcon, FlaskConicalIcon, KeyboardIcon, RadioTowerIcon, SearchIcon, Sh
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
+import { SecondCheckCard } from "@/components/second-check-card";
 import { TargetExemptionsCard } from "@/components/target-exemptions-card";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -304,6 +305,7 @@ export default function SystemSettingsPage() {
           column-gap only covers the gaps between columns; row spacing must come from the children. */}
       <div className="columns-1 gap-4 md:gap-6 lg:columns-2">
         <TargetExemptionsCard />
+        <SecondCheckCard />
         <Card className="mb-4 break-inside-avoid md:mb-6">
           <CardHeader>
             <CardTitle className="flex items-center gap-2 text-base">

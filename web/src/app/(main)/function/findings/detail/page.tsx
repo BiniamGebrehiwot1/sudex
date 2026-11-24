@@ -13,6 +13,7 @@ import { FindingRetestPanel } from "@/components/finding-retest-panel";
 import { FindingTrafficPanel } from "@/components/finding-traffic-panel";
 import { Markdown } from "@/components/markdown";
 import { StatusBadge } from "@/components/status-badge";
+import { setFindingStatus, UnprovenCancelled } from "@/components/unproven-confirm";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -26,7 +27,10 @@ import type { Finding, FindingReportState, FindingStatus, Severity } from "@/lib
 import { intlLocale, t } from "@/i18n";
 
 import {
+  CHECK_LABELS,
   FINDING_REPORT_STATES,
+  PROOF_META,
+  ProofBadge,
   REPORT_STATE_META,
   ReportStateBadge,
   VerificationBadge,
@@ -106,16 +110,24 @@ function FindingDetailInner() {
       const prev = finding.status;
       setFinding({ ...finding, status: next });
       try {
-        const updated = await api.setFindingStatus(id, next);
+        const updated = await setFindingStatus(id, next);
         setFinding(updated);
         toast.success(t('Status changed to "{label}"', { label: statusMeta("finding", next).label }));
       } catch (e) {
         setFinding((cur) => (cur ? { ...cur, status: prev } : cur));
-        toast.error(t("Update failed: {error}", { error: (e as Error).message }));
+        if (!(e instanceof UnprovenCancelled)) toast.error(t("Update failed: {error}", { error: (e as Error).message }));
       }
     },
     [finding, id],
   );
+
+  const dismissSimilarity = React.useCallback(async () => {
+    try {
+      setFinding(await api.dismissFindingSimilarity(id));
+    } catch (e) {
+      toast.error(t("Update failed: {error}", { error: (e as Error).message }));
+    }
+  }, [id]);
 
   const changeReportState = React.useCallback(
     async (next: FindingReportState) => {
@@ -171,6 +183,7 @@ function FindingDetailInner() {
           <StatusBadge domain="finding" value={finding.status} dot />
           <ReportStateBadge state={finding.report_state} />
           <VerificationBadge finding={finding} />
+          <ProofBadge finding={finding} />
           {finding.inherited && finding.source_task_id && (
             <Badge variant="outline">{t("Source task #{id} · read-only", { id: finding.source_task_id })}</Badge>
           )}
@@ -188,6 +201,29 @@ function FindingDetailInner() {
           <div className="grid gap-4 lg:grid-cols-3">
             {/* Left column */}
             <div className="flex flex-col gap-4 lg:col-span-2">
+              {finding.similar_to && (
+                <Alert>
+                  <AlertDescription className="flex flex-wrap items-center justify-between gap-3">
+                    <span>
+                      {t("This looks like a finding you already have:")}{" "}
+                      <Link className="text-link hover:underline" href={`/function/findings/detail?id=${finding.similar_to}`}>
+                        #{finding.similar_to}
+                      </Link>
+                      {finding.similar_reason ? ` — ${finding.similar_reason}` : ""}
+                    </span>
+                    {!finding.inherited && (
+                      <span className="flex gap-2">
+                        <Button size="sm" variant="outline" onClick={() => void changeStatus("duplicate")}>
+                          {t("Mark as duplicate")}
+                        </Button>
+                        <Button size="sm" variant="ghost" onClick={() => void dismissSimilarity()}>
+                          {t("Not a duplicate")}
+                        </Button>
+                      </span>
+                    )}
+                  </AlertDescription>
+                </Alert>
+              )}
               <Card>
                 <CardHeader>
                   <CardTitle className="text-sm">{t("Digest")}</CardTitle>
@@ -196,7 +232,7 @@ function FindingDetailInner() {
                   <p className="text-sm leading-relaxed whitespace-pre-wrap">{finding.summary || t("(no digest)")}</p>
                 </CardContent>
               </Card>
-              <FindingRetestPanel key={id} findingId={id} readOnly={finding.inherited} onCompleted={load} />
+              <FindingRetestPanel key={`retest-${id}`} findingId={id} readOnly={finding.inherited} onCompleted={load} />
               <Card>
                 <CardHeader>
                   <CardTitle className="text-sm">{t("Evidence / PoC")}</CardTitle>
@@ -352,6 +388,17 @@ function FindingDetailInner() {
                       </p>
                     )}
                   </FieldRow>
+                )}
+
+                {/* What the server itself recorded in support of the finding */}
+                {finding.proof && (
+                  <FieldRow label={t("Evidence")}>
+                    <ProofBadge finding={finding} />
+                    <p className="break-words text-muted-foreground text-xs">{PROOF_META[finding.proof].help}</p>
+                  </FieldRow>
+                )}
+                {finding.check_verdict && (
+                  <FieldRow label={t("Independent check")}>{CHECK_LABELS[finding.check_verdict]}</FieldRow>
                 )}
 
                 {/* Vulnerability type */}

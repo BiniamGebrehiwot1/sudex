@@ -26,7 +26,12 @@ const statusLabels = {
   failed: t("Retest failed"),
   stopped: t("Stopped"),
 };
-const verdictLabels = { reproduced: t("Still reproducible"), fixed: t("Fixed"), inconclusive: t("Inconclusive") };
+const verdictLabels = {
+  reproduced: t("Still reproducible"),
+  fixed: t("Fixed"),
+  not_reproduced: t("Could not be reproduced"),
+  inconclusive: t("Inconclusive"),
+};
 
 function active(r: FindingRetest) {
   return r.status === "pending" || r.status === "running";
@@ -134,6 +139,7 @@ export function FindingRetestPanel({
                       ? verdictLabels[item.verdict]
                       : statusLabels[item.status]}
                   </Badge>
+                  {item.origin === "second_check" ? <Badge variant="outline">{t("Second check")}</Badge> : null}
                   <span className="text-muted-foreground text-xs">
                     #{item.id} · {new Date(item.created_at).toLocaleString(intlLocale)}
                   </span>

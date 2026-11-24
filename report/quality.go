@@ -20,6 +20,9 @@ import (
 // worth less than one that states it.
 type Quality struct {
 	Status                string // triage status of the standalone row
+	Proof                 string // what stands behind the finding (db.FindingProof)
+	CheckVerdict          string // verdict of the latest completed retest; "" = none
+	SimilarTo             int64  // earlier finding this one looks like; 0 = none
 	PoE                   int
 	Verification          string
 	VerificationNote      string
@@ -69,6 +72,9 @@ func qualityFromRows(nodeID int64, rows map[int64]db.FindingQuality) Quality {
 	}
 	return Quality{
 		Status:                q.Status,
+		Proof:                 q.FindingProofFields.Proof(),
+		CheckVerdict:          q.CheckVerdict,
+		SimilarTo:             q.SimilarTo,
 		PoE:                   q.PoeLevel,
 		Verification:          q.VerificationStatus,
 		VerificationNote:      q.VerificationNote,
@@ -86,6 +92,9 @@ func qualityFromRows(nodeID int64, rows map[int64]db.FindingQuality) Quality {
 func qualityFromDBFinding(f *db.DBFinding) Quality {
 	return Quality{
 		Status:                f.Status,
+		Proof:                 f.FindingProofFields.Proof(),
+		CheckVerdict:          f.CheckVerdict,
+		SimilarTo:             f.SimilarTo,
 		PoE:                   f.PoELevel,
 		Verification:          f.VerificationStatus,
 		VerificationNote:      f.VerificationNote,
@@ -118,6 +127,13 @@ func qualityBullets(q Quality, alwaysProof bool) string {
 	if q.RecordID > 0 {
 		fmt.Fprintf(&b, "- **Finding record**: #%d\n", q.RecordID)
 	}
+	fmt.Fprintf(&b, "- **Evidence**: %s\n", proofLabel(q.Proof))
+	if s := checkLabel(q.CheckVerdict); s != "" {
+		fmt.Fprintf(&b, "- **Independent check**: %s\n", s)
+	}
+	if q.SimilarTo > 0 {
+		fmt.Fprintf(&b, "- **Possible duplicate of**: #%d\n", q.SimilarTo)
+	}
 	fmt.Fprintf(&b, "- **PoE level**: %d\n", q.PoE)
 	fmt.Fprintf(&b, "- **Verification**: %s\n", verificationLabel(q.Verification))
 	// alwaysProof is true for the task report, which has no traffic section of its own.
@@ -138,6 +154,39 @@ func qualityBullets(q Quality, alwaysProof bool) string {
 	}
 	b.WriteString("\n")
 	return b.String()
+}
+
+// proofLabel says what the server itself recorded in support of a finding.
+func proofLabel(proof string) string {
+	switch proof {
+	case db.ProofTraffic:
+		return "captured traffic"
+	case db.ProofRetest:
+		return "reproduced in an independent retest"
+	case db.ProofOutput:
+		return "quotes recorded tool output"
+	}
+	return "none recorded - unproven"
+}
+
+func checkLabel(verdict string) string {
+	switch verdict {
+	case "reproduced":
+		return "reproduced"
+	case "not_reproduced":
+		return "could not be reproduced"
+	case "inconclusive":
+		return "inconclusive"
+	case "fixed":
+		return "no longer reproducible (fixed)"
+	}
+	return verdict
+}
+
+// unproven reports whether nothing recorded supports the finding. A finding without a
+// row, or one whose row could not be read, is not called unproven: nothing is known.
+func (q Quality) unproven() bool {
+	return !q.Missing && !q.Unavailable && (q.Proof == "" || q.Proof == db.ProofNone)
 }
 
 // qualityNarrative renders the two prose attestations, each only when it was

@@ -380,12 +380,17 @@ type RecordFindingInput struct {
 	VulnClass, Name, Severity, Summary, Evidence, Worker string
 	Counterevidence, ConfidenceRationale                 string // optional; "" = not given
 	AssetIDs                                             []int64
+	EvidenceOrigin                                       string // what the server made of Evidence; see FindingProof
+	EvidenceActivityID                                   int64  // the tool result it quotes
 }
 
 type RecordedFinding struct {
 	FindingID int64           `json:"finding_id,string"`
 	NodeID    int64           `json:"finding_node_id,string"`
 	Traffic   *FindingTraffic `json:"traffic"`
+	// An earlier finding this one looks like. A warning: the finding is recorded.
+	SimilarTo     int64  `json:"possible_duplicate_of,string,omitempty"`
+	SimilarReason string `json:"possible_duplicate_reason,omitempty"`
 }
 
 // ctx is passed in by the caller for this transaction (rather than taking
@@ -435,8 +440,20 @@ VALUES($1,'finding',$2,9,'confirmed',$3) RETURNING id`, in.ExplorationID, string
 		assets = []int64{}
 	}
 	raw, _ := json.Marshal(assets)
-	if err := tx.QueryRow(`INSERT INTO findings(task_id,node_id,vulnclass,name,severity,summary,evidence,worker,asset_ids,counterevidence,confidence_rationale)
-VALUES(NULLIF($1,0),$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING id`, in.TaskID, out.NodeID, in.VulnClass, in.Name, in.Severity, in.Summary, in.Evidence, in.Worker, string(raw), in.Counterevidence, in.ConfidenceRationale).Scan(&out.FindingID); err != nil {
+	// On a savepoint, so a failed lookup does not take the finding down with it.
+	if _, err := tx.Exec(`SAVEPOINT finding_similar`); err != nil {
+		return nil, err
+	}
+	var err error
+	if out.SimilarTo, out.SimilarReason, err = findSimilarTx(tx, in); err != nil {
+		out.SimilarTo, out.SimilarReason = 0, ""
+		if _, err := tx.Exec(`ROLLBACK TO SAVEPOINT finding_similar`); err != nil {
+			return nil, err
+		}
+	}
+	if err := tx.QueryRow(`INSERT INTO findings(task_id,node_id,vulnclass,name,severity,summary,evidence,worker,asset_ids,counterevidence,confidence_rationale,evidence_origin,evidence_activity_id,similar_to,similar_reason)
+VALUES(NULLIF($1::bigint,0),$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,NULLIF($13::bigint,0),NULLIF($14::bigint,0),$15) RETURNING id`, in.TaskID, out.NodeID, in.VulnClass, in.Name, in.Severity, in.Summary, in.Evidence, in.Worker, string(raw), in.Counterevidence, in.ConfidenceRationale,
+		in.EvidenceOrigin, in.EvidenceActivityID, out.SimilarTo, out.SimilarReason).Scan(&out.FindingID); err != nil {
 		return nil, err
 	}
 	// Register a push event in the **same transaction**: committing guarantees
@@ -458,7 +475,6 @@ VALUES(NULLIF($1,0),$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING id`, in.TaskID, o
 	if err := AddFindingTrafficTx(tx, out.FindingID, prepared); err != nil {
 		return nil, err
 	}
-	var err error
 	out.Traffic, err = FindingTrafficTx(tx, out.FindingID)
 	return out, err
 }

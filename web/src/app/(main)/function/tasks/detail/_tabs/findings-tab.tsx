@@ -12,6 +12,7 @@ import { Badge } from "@/components/ui/badge";
 import { Card, CardContent } from "@/components/ui/card";
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger } from "@/components/ui/select";
 import { intlLocale, t } from "@/i18n";
+import { setFindingStatus, UnprovenCancelled } from "@/components/unproven-confirm";
 import { api } from "@/lib/api";
 import { useStoredSortPreference } from "@/lib/sort-preference";
 import { statusMeta } from "@/lib/status";
@@ -173,11 +174,11 @@ export function FindingsTab({ taskId }: { taskId: string }) {
     const prev = f.status;
     setFindings((cur) => cur.map((x) => (x.id === f.id ? { ...x, status: next } : x)));
     try {
-      await api.setFindingStatus(f.finding_id, next);
+      await setFindingStatus(f.finding_id, next);
       toast.success(t("Marked as \"{status}\"", { status: statusMeta("finding", next).label }));
     } catch (e) {
       setFindings((cur) => cur.map((x) => (x.id === f.id ? { ...x, status: prev } : x)));
-      toast.error(t("Update failed: {error}", { error: (e as Error).message }));
+      if (!(e instanceof UnprovenCancelled)) toast.error(t("Update failed: {error}", { error: (e as Error).message }));
     }
   }, []);
 
