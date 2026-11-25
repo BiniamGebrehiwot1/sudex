@@ -12,9 +12,9 @@ import (
 func TestExpandAllowTargets(t *testing.T) {
 	rules := []db.AssetInterceptRule{
 		{Enabled: true, Kind: "cidr", Pattern: "10.0.0.0/30"},            // .0 .1 .2 .3
-		{Enabled: true, Kind: "exact_ip", Pattern: "192.168.1.50"},      // single host
-		{Enabled: false, Kind: "exact_ip", Pattern: "172.16.0.9"},       // disabled → ignored
-		{Enabled: true, Kind: "cidr", Pattern: "10.0.0.0/8"},            // too large → skipped
+		{Enabled: true, Kind: "exact_ip", Pattern: "192.168.1.50"},       // single host
+		{Enabled: false, Kind: "exact_ip", Pattern: "172.16.0.9"},        // disabled → ignored
+		{Enabled: true, Kind: "cidr", Pattern: "10.0.0.0/8"},             // too large → skipped
 		{Enabled: true, Kind: "exact_domain", Pattern: "ad.example.com"}, // not ip/cidr → ignored
 	}
 	exclude := map[string]bool{"10.0.0.2": true} // the agent's own host
