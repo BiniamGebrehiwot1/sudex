@@ -14,8 +14,8 @@ import (
 // THIS host's own non-loopback addresses across a port set and reports the open
 // ports to sudex, which folds them into the task's asset graph. It is a plain TCP
 // connect probe of the host the agent runs on — no third-party targets — with
-// bounded concurrency and short timeouts. Scanning other in-scope hosts is a later
-// capability and will go through the server-side scope gate.
+// bounded concurrency and short timeouts. Scanning other in-scope hosts is the
+// scope-gated sweep in sweep.go, which reuses this scanner on server-chosen targets.
 
 // defaultPorts is a Windows / Active-Directory-oriented TCP port set plus the
 // common service ports a collector is most likely to find open on a server.

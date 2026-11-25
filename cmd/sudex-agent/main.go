@@ -1,8 +1,9 @@
-// Command sudex-agent is the lightweight host collector agent (PR1: enrollment
-// and skeleton). It is dropped on an in-scope host, trades an operator-minted
-// enrollment token for a task-scoped bearer, registers the host's own facts into
-// the task's asset graph, and then heartbeats. Target enumeration (host posture,
-// ports, AD/LDAP) is added in later PRs; this binary establishes the protocol.
+// Command sudex-agent is the lightweight host collector agent. It is dropped on an
+// in-scope host, trades an operator-minted enrollment token for a task-scoped
+// bearer (PR1), registers the host's own facts into the task's asset graph, and
+// then heartbeats. It reports the host's own open ports (PR2, -posture) and, when
+// -sweep is set, connect-scans the OTHER in-scope hosts the server hands out and
+// reports what is open (PR3). The server owns the scope on both ends of the sweep.
 //
 // It depends only on the standard library so the cross-compiled binary stays
 // small and its module graph never diverges from the server's.
@@ -47,6 +48,8 @@ func main() {
 		ports     = flag.String("ports", defaultPorts, "comma-separated TCP ports (and a-b ranges) to scan")
 		scanTO    = flag.Duration("scan-timeout", 2*time.Second, "per-port connect timeout")
 		scanConc  = flag.Int("scan-concurrency", 64, "number of concurrent port probes")
+		sweep     = flag.Bool("sweep", false, "sweep OTHER in-scope hosts the server hands out (off by default)")
+		sweepInt  = flag.Duration("sweep-interval", 15*time.Minute, "minimum time between network sweeps")
 	)
 	flag.Parse()
 
@@ -92,7 +95,8 @@ func main() {
 	defer stop()
 
 	// First heartbeat right away so the console shows the agent live, then a
-	// posture scan of this host's own open ports.
+	// posture scan of this host's own open ports, then (opt-in) a scope-gated
+	// sweep of the other in-scope hosts the server hands out.
 	hbErr := c.heartbeat(st)
 	if hbErr != nil {
 		log.Printf("heartbeat failed: %v", hbErr)
@@ -101,6 +105,13 @@ func main() {
 		if err := c.reportPosture(st); err != nil {
 			log.Printf("posture report failed: %v", err)
 		}
+	}
+	var lastSweep time.Time
+	if *sweep {
+		if err := c.runSweep(st); err != nil {
+			log.Printf("sweep failed: %v", err)
+		}
+		lastSweep = time.Now()
 	}
 	if *once {
 		// A one-shot run reports the heartbeat outcome in its exit code so it can
@@ -127,6 +138,12 @@ func main() {
 				if err := c.reportPosture(st); err != nil {
 					log.Printf("posture report failed: %v", err)
 				}
+			}
+			if *sweep && time.Since(lastSweep) >= *sweepInt {
+				if err := c.runSweep(st); err != nil {
+					log.Printf("sweep failed: %v", err)
+				}
+				lastSweep = time.Now()
 			}
 		}
 	}
@@ -240,6 +257,31 @@ func (c *client) post(path, bearer string, body, out any) error {
 		return err
 	}
 	req.Header.Set("Content-Type", "application/json")
+	if bearer != "" {
+		req.Header.Set("Authorization", "Bearer "+bearer)
+	}
+	res, err := c.http.Do(req)
+	if err != nil {
+		return err
+	}
+	defer res.Body.Close()
+	data, _ := io.ReadAll(io.LimitReader(res.Body, 1<<20))
+	if res.StatusCode < 200 || res.StatusCode >= 300 {
+		return fmt.Errorf("%s: %s: %s", path, res.Status, strings.TrimSpace(string(data)))
+	}
+	if out != nil && len(data) > 0 {
+		return json.Unmarshal(data, out)
+	}
+	return nil
+}
+
+// get sends an authenticated GET and decodes a JSON response. A non-2xx status is
+// an error carrying the server's message.
+func (c *client) get(path, bearer string, out any) error {
+	req, err := http.NewRequest(http.MethodGet, c.base+path, nil)
+	if err != nil {
+		return err
+	}
 	if bearer != "" {
 		req.Header.Set("Authorization", "Bearer "+bearer)
 	}

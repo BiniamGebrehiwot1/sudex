@@ -14,7 +14,7 @@ import (
 // A collector reports what TCP services are open on the host it runs on. These
 // are facts about the deployment host itself — the box the operator chose to
 // install the agent on — so they need no cross-host scope gate; the scope-gated
-// network sweep of *other* in-scope targets is a later PR. Each reported service
+// network sweep of *other* in-scope targets lives in agent_sweep.go. Each reported service
 // is folded into the task's asset graph via the existing AssetStore upsert path,
 // tagged to the agent's task, exactly like the ScopeSentry importer.
 //
