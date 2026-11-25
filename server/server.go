@@ -1015,6 +1015,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/host-agents/enroll", s.enrollAgent)
 	mux.HandleFunc("POST /api/host-agents/heartbeat", s.agentHeartbeat)
 	mux.HandleFunc("POST /api/host-agents/posture", s.collectorPosture)
+	mux.HandleFunc("GET /api/host-agents/targets", s.collectorTargets)
+	mux.HandleFunc("POST /api/host-agents/sweep", s.collectorSweep)
 	mux.HandleFunc("GET /api/tasks/{id}/host-agents", s.listTaskAgents)
 	mux.HandleFunc("POST /api/tasks/{id}/host-agents/token", s.mintEnrollToken)
 	mux.HandleFunc("POST /api/tasks/{id}/host-agents/token/{tid}/revoke", s.revokeEnrollToken)
