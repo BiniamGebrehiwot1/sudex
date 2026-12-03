@@ -16,6 +16,10 @@ import type {
   ArchiveBatchItem,
   Asset,
   AssetInterceptRule,
+  ADDomainController,
+  HostAgent,
+  HostAgentEnrollToken,
+  HostAgentMintedToken,
   AssetInterceptRuleInput,
   TaskCredential,
   TaskCredentialInput,
@@ -1465,6 +1469,22 @@ export const api = {
   deleteAssetInterceptRule: (id: number) => del<{ deleted: number }>(`/asset-intercept/rules/${id}`),
   toggleAssetInterceptRule: (id: number, enabled: boolean) =>
     post<{ ok: boolean; enabled: boolean }>(`/asset-intercept/rules/${id}/toggle`, { enabled }),
+
+  // ---- host collector agents ----
+  hostAgents: () => get<HostAgent[] | null>("/host-agents").then((r) => arr(r)),
+  taskHostAgents: (taskId: string) =>
+    get<{ agents: HostAgent[] | null; tokens: HostAgentEnrollToken[] | null }>(
+      `/tasks/${encodeURIComponent(taskId)}/host-agents`,
+    ).then((r) => ({ agents: arr(r?.agents), tokens: arr(r?.tokens) })),
+  mintHostAgentToken: (taskId: string, input: { label: string; ttl_hours: number }) =>
+    post<HostAgentMintedToken>(`/tasks/${encodeURIComponent(taskId)}/host-agents/token`, input),
+  revokeHostAgentToken: (taskId: string, tokenId: number) =>
+    post<{ ok: boolean }>(`/tasks/${encodeURIComponent(taskId)}/host-agents/token/${tokenId}/revoke`),
+  revokeHostAgent: (id: number) => post<{ ok: boolean }>(`/host-agents/${id}/revoke`),
+  taskADControllers: (taskId: string) =>
+    get<{ controllers: ADDomainController[] | null }>(`/tasks/${encodeURIComponent(taskId)}/host-agents/ad`).then(
+      (r) => arr(r?.controllers),
+    ),
 
   // ---- intercept pending (ask) ----
   interceptPending: () => get<{ pending: InterceptPending[] }>("/intercept/pending").then((r) => arr(r.pending)),
