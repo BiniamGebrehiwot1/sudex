@@ -1,9 +1,18 @@
+// Samba domain controllers serve LDAPS with a self-signed certificate whose serial
+// number is negative, which Go refuses to parse by default. The agent only reads
+// the public RootDSE over that connection and does not verify the certificate,
+// so it accepts such certificates.
+
+//go:debug x509negativeserial=1
+
 // Command sudex-agent is the lightweight host collector agent. It is dropped on an
 // in-scope host, trades an operator-minted enrollment token for a task-scoped
 // bearer (PR1), registers the host's own facts into the task's asset graph, and
 // then heartbeats. It reports the host's own open ports (PR2, -posture) and, when
 // -sweep is set, connect-scans the OTHER in-scope hosts the server hands out and
 // reports what is open (PR3). The server owns the scope on both ends of the sweep.
+// Hosts found with a directory port open get an anonymous RootDSE query, which
+// identifies Active Directory domain controllers (PR4, -ad).
 //
 // It depends only on the standard library so the cross-compiled binary stays
 // small and its module graph never diverges from the server's.
@@ -14,6 +23,7 @@
 //
 // After a successful enroll the bearer is written to the state file (0600) so a
 // restart resumes without re-enrolling. Delete the state file to force re-enroll.
+
 package main
 
 import (
@@ -49,7 +59,10 @@ func main() {
 		scanTO    = flag.Duration("scan-timeout", 2*time.Second, "per-port connect timeout")
 		scanConc  = flag.Int("scan-concurrency", 64, "number of concurrent port probes")
 		sweep     = flag.Bool("sweep", false, "sweep OTHER in-scope hosts the server hands out (off by default)")
-		sweepInt  = flag.Duration("sweep-interval", 15*time.Minute, "minimum time between network sweeps")
+		sweepInt  = flag.Duration("sweep-interval", 15*time.Minute, "minimum time between network sweeps (and AD queries)")
+		adProbe   = flag.Bool("ad", true, "query the RootDSE of scanned hosts with LDAP open to identify AD domain controllers")
+		adSRV     = flag.Bool("ad-srv", true, "also look up the DCs each found AD domain advertises in DNS (reported, not queried)")
+		adTO      = flag.Duration("ad-timeout", 5*time.Second, "timeout for one RootDSE query")
 	)
 	flag.Parse()
 
@@ -77,6 +90,7 @@ func main() {
 			timeout:     *scanTO,
 			concurrency: *scanConc,
 		},
+		ad: adConfig{enabled: *adProbe, srv: *adSRV, timeout: *adTO},
 	}
 
 	st, _ := loadState(*statePath)
@@ -96,22 +110,32 @@ func main() {
 
 	// First heartbeat right away so the console shows the agent live, then a
 	// posture scan of this host's own open ports, then (opt-in) a scope-gated
-	// sweep of the other in-scope hosts the server hands out.
+	// sweep of the other in-scope hosts the server hands out, then an AD query of
+	// any scanned host with a directory port open.
 	hbErr := c.heartbeat(st)
 	if hbErr != nil {
 		log.Printf("heartbeat failed: %v", hbErr)
 	}
+	var postureOpen, sweepOpen []openService
 	if c.scan.enabled {
-		if err := c.reportPosture(st); err != nil {
+		var err error
+		if postureOpen, err = c.reportPosture(st); err != nil {
 			log.Printf("posture report failed: %v", err)
 		}
 	}
-	var lastSweep time.Time
+	var lastSweep, lastAD time.Time
 	if *sweep {
-		if err := c.runSweep(st); err != nil {
+		var err error
+		if sweepOpen, err = c.runSweep(st); err != nil {
 			log.Printf("sweep failed: %v", err)
 		}
 		lastSweep = time.Now()
+	}
+	if c.ad.enabled {
+		if err := c.probeAD(st, joinOpen(postureOpen, sweepOpen)); err != nil {
+			log.Printf("ad report failed: %v", err)
+		}
+		lastAD = time.Now()
 	}
 	if *once {
 		// A one-shot run reports the heartbeat outcome in its exit code so it can
@@ -135,15 +159,25 @@ func main() {
 				log.Printf("heartbeat failed: %v", err)
 			}
 			if c.scan.enabled {
-				if err := c.reportPosture(st); err != nil {
+				open, err := c.reportPosture(st)
+				if err != nil {
 					log.Printf("posture report failed: %v", err)
 				}
+				postureOpen = open
 			}
 			if *sweep && time.Since(lastSweep) >= *sweepInt {
-				if err := c.runSweep(st); err != nil {
+				open, err := c.runSweep(st)
+				if err != nil {
 					log.Printf("sweep failed: %v", err)
 				}
+				sweepOpen = open
 				lastSweep = time.Now()
+			}
+			if c.ad.enabled && time.Since(lastAD) >= *sweepInt {
+				if err := c.probeAD(st, joinOpen(postureOpen, sweepOpen)); err != nil {
+					log.Printf("ad report failed: %v", err)
+				}
+				lastAD = time.Now()
 			}
 		}
 	}
@@ -207,6 +241,13 @@ type client struct {
 	base string
 	http *http.Client
 	scan scanConfig
+	ad   adConfig
+}
+
+// joinOpen returns the open services of the posture scan and the sweep as one list.
+func joinOpen(a, b []openService) []openService {
+	out := make([]openService, 0, len(a)+len(b))
+	return append(append(out, a...), b...)
 }
 
 // enroll trades the enrollment token for an agent bearer and persists it.

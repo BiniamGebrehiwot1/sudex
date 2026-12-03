@@ -41,7 +41,7 @@ func TestRunSweepReportsOpenPorts(t *testing.T) {
 
 	c := &client{base: srv.URL, http: srv.Client(),
 		scan: scanConfig{ports: []int{port}, timeout: time.Second, concurrency: 4}}
-	if err := c.runSweep(&state{AgentToken: "sdxa_x"}); err != nil {
+	if _, err := c.runSweep(&state{AgentToken: "sdxa_x"}); err != nil {
 		t.Fatalf("runSweep: %v", err)
 	}
 
@@ -72,7 +72,7 @@ func TestRunSweepNoTargets(t *testing.T) {
 
 	c := &client{base: srv.URL, http: srv.Client(),
 		scan: scanConfig{ports: []int{80}, timeout: time.Second, concurrency: 2}}
-	if err := c.runSweep(&state{AgentToken: "x"}); err != nil {
+	if _, err := c.runSweep(&state{AgentToken: "x"}); err != nil {
 		t.Fatalf("runSweep: %v", err)
 	}
 	if posted {

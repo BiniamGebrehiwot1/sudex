@@ -18,15 +18,16 @@ type targetsResp struct {
 
 // runSweep fetches the in-scope targets, scans them, and reports the open
 // services. No targets (an empty or undeclared allow scope) is a no-op, not an
-// error: the sweep simply has nothing authorised to touch.
-func (c *client) runSweep(st *state) error {
+// error: the sweep simply has nothing authorised to touch. It returns the open
+// services even when the report fails, so the AD query can use them.
+func (c *client) runSweep(st *state) ([]openService, error) {
 	var tr targetsResp
 	if err := c.get("/api/host-agents/targets", st.AgentToken, &tr); err != nil {
-		return err
+		return nil, err
 	}
 	if len(tr.Targets) == 0 {
 		log.Printf("sweep: no in-scope targets (declare an ip/cidr allow scope on the task to enable the sweep)")
-		return nil
+		return nil, nil
 	}
 	open := c.scan.scanHost(tr.Targets)
 	body := map[string]any{"listening": open}
@@ -37,7 +38,7 @@ func (c *client) runSweep(st *state) error {
 		Rejected int  `json:"rejected"`
 	}
 	if err := c.post("/api/host-agents/sweep", st.AgentToken, body, &resp); err != nil {
-		return err
+		return open, err
 	}
 	note := ""
 	if tr.Truncated {
@@ -45,5 +46,5 @@ func (c *client) runSweep(st *state) error {
 	}
 	log.Printf("sweep: %d targets x %d ports scanned, %d open, %d ingested, %d out-of-scope rejected%s",
 		len(tr.Targets), len(c.scan.ports), len(open), resp.Ingested, resp.Rejected, note)
-	return nil
+	return open, nil
 }
