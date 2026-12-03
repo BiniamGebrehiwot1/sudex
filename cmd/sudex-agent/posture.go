@@ -118,8 +118,9 @@ func (sc scanConfig) scanHost(ips []string) []openService {
 	return open
 }
 
-// reportPosture scans this host and reports its open services to sudex.
-func (c *client) reportPosture(st *state) error {
+// reportPosture scans this host and reports its open services to sudex. It
+// returns the open services even when the report fails, so the AD query can use them.
+func (c *client) reportPosture(st *state) ([]openService, error) {
 	hi := gatherHostInfo()
 	open := c.scan.scanHost(hi.IPs)
 	body := map[string]any{"os": hi.OS, "listening": open}
@@ -129,9 +130,9 @@ func (c *client) reportPosture(st *state) error {
 		Skipped  int  `json:"skipped"`
 	}
 	if err := c.post("/api/host-agents/posture", st.AgentToken, body, &resp); err != nil {
-		return err
+		return open, err
 	}
 	log.Printf("posture: %d ports x %d addrs scanned, %d open, %d ingested",
 		len(c.scan.ports), len(hi.IPs), len(open), resp.Ingested)
-	return nil
+	return open, nil
 }
