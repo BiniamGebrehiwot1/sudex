@@ -1946,3 +1946,62 @@ export interface TamperDryRunResult extends TamperDryRunIO {
   changed: boolean;
   lines: TamperTraceLine[] | null;
 }
+
+// ---- host collector agents ----
+
+// HostAgentInfo is what an agent reports about the host it runs on; posture is
+// added by the server after a posture scan.
+export interface HostAgentInfo {
+  hostname?: string;
+  os?: string;
+  ips?: string[];
+  posture?: { open_ports?: number };
+}
+
+export interface HostAgent {
+  id: number;
+  task_id: number;
+  name: string;
+  status: "active" | "revoked";
+  host_info: HostAgentInfo | null;
+  last_seen?: string | null;
+  created_at: string;
+}
+
+export interface HostAgentEnrollToken {
+  id: number;
+  task_id: number;
+  label: string;
+  expires_at?: string | null;
+  revoked: boolean;
+  use_count: number;
+  created_at: string;
+}
+
+export interface HostAgentMintedToken {
+  token: string; // shown once
+  id: number;
+  task_id: number;
+  label: string;
+  expires_at?: string | null;
+}
+
+export interface ADDomainController {
+  id: number;
+  task_id: number;
+  agent_id?: number | null;
+  ip: string;
+  port: number;
+  source: "rootdse" | "dns-srv";
+  advertised: boolean;
+  dns_host_name: string;
+  domain: string;
+  forest: string;
+  site: string;
+  domain_level_name: string;
+  forest_level_name: string;
+  dc_level_name: string;
+  global_catalog?: boolean | null;
+  first_seen: string;
+  last_seen: string;
+}
