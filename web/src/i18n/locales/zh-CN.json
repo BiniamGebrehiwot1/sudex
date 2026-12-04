@@ -2916,5 +2916,12 @@
   "Only the first use of a token needs it to be valid. Enrolled agents keep working after it expires.": "令牌只需在首次使用时有效。已注册的代理在令牌过期后仍会继续工作。",
   "Create token": "创建令牌",
   "Host Agents": "主机代理",
-  "Forest: {forest}": "林：{forest}"
+  "Forest: {forest}": "林：{forest}",
+  "Imported as task #{id}": "已导入为任务 #{id}",
+  "Import a task package exported from another instance": "导入从其他实例导出的任务包",
+  "Import package": "导入任务包",
+  "Download archive package": "下载归档包",
+  "Download package (to import on another instance)": "下载任务包（以便导入到其他实例）",
+  "Import is unavailable in the demo.": "演示模式下无法导入。",
+  "Import failed: {error}": "导入失败：{error}"
 }

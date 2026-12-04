@@ -2916,5 +2916,12 @@
   "Only the first use of a token needs it to be valid. Enrolled agents keep working after it expires.": "Belirtecin yalnızca ilk kullanımda geçerli olması gerekir. Kaydolan ajanlar süresi dolduktan sonra da çalışmaya devam eder.",
   "Create token": "Belirteç oluştur",
   "Host Agents": "Ana Bilgisayar Ajanları",
-  "Forest: {forest}": "Orman: {forest}"
+  "Forest: {forest}": "Orman: {forest}",
+  "Imported as task #{id}": "Görev #{id} olarak içe aktarıldı",
+  "Import a task package exported from another instance": "Başka bir örnekten dışa aktarılan bir görev paketini içe aktar",
+  "Import package": "Paketi içe aktar",
+  "Download archive package": "Arşiv paketini indir",
+  "Download package (to import on another instance)": "Paketi indir (başka bir örneğe aktarmak için)",
+  "Import is unavailable in the demo.": "İçe aktarma demoda kullanılamaz.",
+  "Import failed: {error}": "İçe aktarma başarısız: {error}"
 }

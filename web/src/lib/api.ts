@@ -419,6 +419,55 @@ export const api = {
   deleteTaskArchive: (id: number) => del<TaskArchive>(`/task-archives/${id}`),
   deleteTaskArchives: (archiveIds: number[]) =>
     post<{ items: ArchiveBatchItem[] }>("/task-archives/delete/batch", { archive_ids: archiveIds }),
+  // Export: stream a finished archive package (.tar.zst) to disk so it can be
+  // carried to another instance and imported there as a fresh task.
+  downloadTaskArchive: async (id: number, filename: string) => {
+    let blob: Blob;
+    if (MOCK) {
+      blob = new Blob([`(demo) Sample archive package for #${id}.`], { type: "application/octet-stream" });
+    } else {
+      const token = getToken();
+      const r = await fetch(`/api/task-archives/${id}/download`, {
+        headers: { ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+      });
+      if (!r.ok) throw new Error(t("Download failed: {error}", { error: r.status }));
+      blob = await r.blob();
+    }
+    const objUrl = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = objUrl;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(objUrl);
+  },
+  // Import: upload an exported package and recreate it here as a brand-new task
+  // with fresh IDs. Returns where the recreated test now lives on this instance.
+  importTaskArchive: async (file: File) => {
+    if (MOCK) {
+      return { task_id: 0, exploration_id: 0, warnings: [t("Import is unavailable in the demo.")] };
+    }
+    const token = getToken();
+    const form = new FormData();
+    form.append("file", file);
+    const r = await fetch("/api/task-archives/import", {
+      method: "POST",
+      headers: { ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+      body: form,
+    });
+    if (!r.ok) {
+      let message = `${r.status}`;
+      try {
+        const body = (await r.json()) as { error?: string };
+        if (body?.error) message = body.error;
+      } catch {
+        // non-JSON error body; keep the status code
+      }
+      throw new Error(t("Import failed: {error}", { error: message }));
+    }
+    return (await r.json()) as { task_id: number; exploration_id: number; warnings: string[] };
+  },
   controlIntent: (
     taskId: string,
     intentId: string,
