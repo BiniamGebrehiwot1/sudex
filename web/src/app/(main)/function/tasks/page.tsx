@@ -22,6 +22,7 @@ import {
   ArrowUpDownIcon,
   ArrowUpIcon,
   ChevronRightIcon,
+  DownloadIcon,
   EyeIcon,
   FolderInputIcon,
   GripVerticalIcon,
@@ -41,6 +42,7 @@ import {
   TagsIcon,
   Trash2Icon,
   Undo2Icon,
+  UploadIcon,
   XIcon,
 } from "@/components/icons";
 import { toast } from "sonner";
@@ -1790,6 +1792,27 @@ function TaskArchivesPanel({ onChanged }: { onChanged: () => void }) {
     onChanged();
   }, [load, onChanged]);
 
+  const importInputRef = React.useRef<HTMLInputElement>(null);
+  const [importing, setImporting] = React.useState(false);
+
+  async function importArchive(file: File) {
+    setImporting(true);
+    try {
+      const result = await api.importTaskArchive(file);
+      const base = t("Imported as task #{id}", { id: result.task_id });
+      if (result.warnings?.length) {
+        toast.warning(`${base} — ${result.warnings.join("; ")}`);
+      } else {
+        toast.success(base);
+      }
+      afterAction();
+    } catch (error) {
+      toast.error((error as Error).message);
+    } finally {
+      setImporting(false);
+    }
+  }
+
   async function restoreMany(items: TaskArchive[]) {
     try {
       const result =
@@ -1900,6 +1923,27 @@ function TaskArchivesPanel({ onChanged }: { onChanged: () => void }) {
             </SelectContent>
           </Select>
           <span className="text-muted-foreground text-xs tabular-nums">{t("{count} archives", { count: total })}</span>
+          <input
+            ref={importInputRef}
+            type="file"
+            accept=".tar.zst,.zst,application/octet-stream"
+            className="hidden"
+            onChange={(event) => {
+              const file = event.target.files?.[0];
+              event.target.value = "";
+              if (file) void importArchive(file);
+            }}
+          />
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={importing}
+            onClick={() => importInputRef.current?.click()}
+            title={t("Import a task package exported from another instance")}
+          >
+            {importing ? <Loader2Icon data-icon="inline-start" className="animate-spin" /> : <UploadIcon data-icon="inline-start" />}
+            {t("Import package")}
+          </Button>
           {selectedArchives.length > 0 && (
             <>
               <span className="text-xs tabular-nums">{t("{count} selected", { count: selectedArchives.length })}</span>
@@ -2044,6 +2088,24 @@ function TaskArchivesPanel({ onChanged }: { onChanged: () => void }) {
                             title={t("Retry")}
                           >
                             <Undo2Icon />
+                          </Button>
+                        )}
+                        {archive.state === "ready" && (
+                          <Button
+                            size="icon"
+                            variant="ghost"
+                            onClick={() =>
+                              void api
+                                .downloadTaskArchive(
+                                  archive.id,
+                                  `sudex-task-${archive.task_id}-archive-${archive.id}.tar.zst`,
+                                )
+                                .catch((e) => toast.error((e as Error).message))
+                            }
+                            aria-label={t("Download archive package")}
+                            title={t("Download package (to import on another instance)")}
+                          >
+                            <DownloadIcon />
                           </Button>
                         )}
                         {canRestore && (
