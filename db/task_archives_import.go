@@ -296,6 +296,10 @@ func remapImportedReferences(
 
 	if err := set("exploration_nodes", func(row map[string]any) {
 		row["exploration_id"] = newExpID
+		// The node's own primary key must move to the id reserved for it in
+		// ReserveImportTarget; edges, anchors and activity already reference the
+		// new nodeMap ids, so leaving the old id here fails the FK on insert.
+		remapField(row, "id", nodeMap, false)
 	}); err != nil {
 		return err
 	}
