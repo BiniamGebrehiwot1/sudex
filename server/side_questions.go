@@ -126,7 +126,90 @@ func (s *Server) sideSnapshot(ctx context.Context, p sidequestion.Parent) (*side
 	if ok {
 		return &snap, nil
 	}
-	return s.m.pg.SideSnapshot(ctx, p.Key())
+	stored, err := s.m.pg.SideSnapshot(ctx, p.Key())
+	if err != nil || stored != nil {
+		return stored, err
+	}
+	// No live or persisted snapshot. For a main task chat, synthesize a
+	// read-only context from the task's stored goal and findings so the chat
+	// still works on a completed, restored, or cross-instance-imported task
+	// whose main Agent never ran on this instance. Act still gates on a running
+	// task in LaunchSideFollowup; this only unblocks the read-only Ask path and
+	// replaces the bare "no context snapshot yet" with usable context.
+	if p.TaskID > 0 && p.IntentID == 0 && p.ConversationID == 0 {
+		return s.fallbackMainSnapshot(p), nil
+	}
+	return nil, nil
+}
+
+// fallbackMainSnapshot assembles a read-only context snapshot for a main task
+// chat that has no live or persisted snapshot — a task whose main Agent has not
+// run on this instance (completed, restored, or cross-instance imported). The
+// context is built from the task's goal and its findings so the side chat can
+// answer questions about the finished test without a live run. Returns nil when
+// the task is gone or its exploration does not match the parent.
+func (s *Server) fallbackMainSnapshot(p sidequestion.Parent) *sidequestion.Snapshot {
+	task, err := s.m.pg.GetTask(p.TaskID)
+	if err != nil || task == nil || task.ExplorationID != p.ExplorationID {
+		return nil
+	}
+	findings, _ := s.m.pg.ListFindingsFiltered(db.FindingFilter{TaskID: strconv.FormatInt(p.TaskID, 10), Sort: "severity"}, 200)
+
+	var b strings.Builder
+	b.WriteString("You are answering follow-up questions about a finished Sudex penetration-test task, reconstructed from its stored results (the live agent session is not available on this instance).\n\n")
+	fmt.Fprintf(&b, "Task #%d — %s\n", task.ID, task.Name)
+	if task.Goal != "" {
+		fmt.Fprintf(&b, "Goal: %s\n", task.Goal)
+	}
+	if task.Description != "" {
+		fmt.Fprintf(&b, "Target / description: %s\n", task.Description)
+	}
+	fmt.Fprintf(&b, "Status: %s\n\n", task.Status)
+	if len(findings) == 0 {
+		b.WriteString("No findings were recorded for this task.\n")
+	} else {
+		fmt.Fprintf(&b, "Findings (%d), most severe first:\n", len(findings))
+		for i, f := range findings {
+			name := f.Name
+			if name == "" {
+				name = f.VulnClass
+			}
+			sev := f.Severity
+			if sev == "" {
+				sev = "unknown"
+			}
+			fmt.Fprintf(&b, "%d. [%s] %s", i+1, strings.ToUpper(sev), name)
+			if f.VulnClass != "" && f.VulnClass != name {
+				fmt.Fprintf(&b, " (%s)", f.VulnClass)
+			}
+			if f.VerificationStatus != "" {
+				fmt.Fprintf(&b, " — %s", f.VerificationStatus)
+			}
+			b.WriteByte('\n')
+			if sum := strings.Join(strings.Fields(f.Summary), " "); sum != "" {
+				if len(sum) > 280 {
+					sum = sum[:280] + "…"
+				}
+				fmt.Fprintf(&b, "   %s\n", sum)
+			}
+		}
+	}
+
+	s.cfgMu.Lock()
+	cfg := s.llmCfg
+	s.cfgMu.Unlock()
+
+	return &sidequestion.Snapshot{
+		Parent:     p,
+		RunID:      time.Now().UnixNano(),
+		Version:    0,
+		CapturedAt: time.Now().UTC(),
+		Model:      sideModel(cfg, 0, "imported-context"),
+		Request: llm.CompletionRequest{
+			System:   []string{"You are the Sudex assistant. Answer questions about this finished penetration test using only the context provided below. Be concise and specific, and cite finding names and severities. If the context does not contain the answer, say so."},
+			Messages: []llm.Message{llm.UserText(b.String())},
+		},
+	}
 }
 
 func (s *Server) cancelSideWhere(match func(sidequestion.Parent) bool) []<-chan struct{} {
